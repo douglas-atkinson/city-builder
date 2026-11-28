@@ -1,0 +1,9 @@
+# Generated build files
+/build/
+/out/
+/cmake-build-*/
+CMakeUserPresets.json
+# Local IDE state
+/.vs/
+/.idea/
+/.vscode/
