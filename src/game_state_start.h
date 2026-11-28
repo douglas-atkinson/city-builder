@@ -1,8 +1,8 @@
-#ifndef GAME_STATE_START_HPP
-#define GAME_STATE_START_HPP
+#ifndef GAME_STATE_START_H
+#define GAME_STATE_START_H
 
 #include <SFML/Graphics.hpp>
-#include "game_state.hpp"
+#include "game_state.h"
 
 class GameStateStart : public GameState {
 private:
@@ -18,4 +18,4 @@ public:
 };
 
 
-#endif /* GAME_STATE_START_HPP */
+#endif /* GAME_STATE_START_H */

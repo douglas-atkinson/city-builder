@@ -1,11 +1,16 @@
 #include <SFML/Graphics.hpp>
 
-#include "game_state.hpp"
-#include "game_state_editor.hpp"
+#include "game_state.h"
+#include "game_state_editor.h"
+
+GameStateEditor::GameStateEditor(Game * game)
+	: GameState(game),
+	  gameView(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize())),
+	  guiView(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize()))
+{}
 
 void GameStateEditor::draw(const float dt) {
 	this->game->window.setView(this->guiView);
-	this->game->window.clear(sf::Color::Black);
 	this->game->window.draw(this->game->background);
 }
 
@@ -22,20 +27,16 @@ void GameStateEditor::handleInput() {
 			gameView.setCenter(sf::Vector2f(resized->size) * 0.5f);
 			guiView.setCenter(sf::Vector2f(resized->size) * 0.5f);
 			this->game->background.setPosition(this->game->window.mapPixelToCoords(sf::Vector2i(0, 0), this->guiView));
-			this->game->background.setScale({
-				float(resized->size.x) / float(this->game->background.getTexture().getSize().x),
-				float(resized->size.y) / float(this->game->background.getTexture().getSize().y)
-			});
+			const sf::Vector2u texSize = this->game->background.getTexture().getSize();
+			if (texSize.x > 0 && texSize.y > 0) {   // texture failed to load: skip, avoids divide by zero
+				this->game->background.setScale({
+					float(resized->size.x) / float(texSize.x),
+					float(resized->size.y) / float(texSize.y)
+				});
+			}
+		}
+		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
+			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();
 		}
 	}
-}
-
-GameStateEditor::GameStateEditor(Game * game) {
-	this->game = game;
-	sf::Vector2f pos = sf::Vector2f(this->game->window.getSize());
-	this->guiView.setSize(pos);
-	this->gameView.setSize(pos);
-	pos *= 0.5f;
-	this->guiView.setCenter(pos);
-	this->gameView.setCenter(pos);
 }

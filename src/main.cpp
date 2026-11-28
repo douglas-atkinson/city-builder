@@ -1,5 +1,5 @@
-#include "game.hpp"
-#include "game_state_start.hpp"
+#include "game.h"
+#include "game_state_start.h"
 
 int main() {
 	Game game;
@@ -8,5 +8,5 @@ int main() {
 
 	game.gameLoop();
 
-	return 0;	
+	return 0;
 }

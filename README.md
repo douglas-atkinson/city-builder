@@ -58,7 +58,7 @@ cd build/bin
 | Input | Action |
 |-------|--------|
 | `Space` | Start screen → open the editor |
-| `Esc` | Quit (from the start screen) |
+| `Esc` | Quit |
 | Window close button | Quit |
 | Resize window | Background scales to fill the window |
 
@@ -71,10 +71,13 @@ city-builder/
 ├── media/                  Textures and font used by the game
 └── src/
     ├── main.cpp                Entry point – creates Game and pushes the start state
-    ├── game.hpp / game.cpp     Window, background texture, state stack, main loop
-    ├── game_state.hpp          Abstract base class for game states
+    ├── game.h / game.cpp       Window, background texture, state stack, main loop
+    ├── game_state.h / .cpp     Abstract base class for game states
     ├── game_state_start.*      Start screen state
-    └── game_state_editor.*     Editor state (city editing – work in progress)
+    ├── game_state_editor.*     Editor state (city editing – work in progress)
+    ├── texture_manager.*       Loads textures once and hands out references by name
+    ├── animation_handler.*     Sprite-sheet animation (frame selection over time)
+    └── tile.*                  Map tile: type, sprite/animation, population, production
 ```
 
 ### How it fits together

@@ -1,8 +1,8 @@
-#ifndef GAME_STATE_EDITOR_HPP
-#define GAME_STATE_EDITOR_HPP
+#ifndef GAME_STATE_EDITOR_H
+#define GAME_STATE_EDITOR_H
 
 #include <SFML/Graphics.hpp>
-#include "game_state.hpp"
+#include "game_state.h"
 
 class GameStateEditor : public GameState {
 private:
@@ -17,4 +17,4 @@ public:
 	GameStateEditor(Game* game);
 };
 
-#endif /* GAME_STATE_EDITOR_HPP */
+#endif /* GAME_STATE_EDITOR_H */
