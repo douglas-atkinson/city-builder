@@ -183,21 +183,41 @@ void City::update(float dt) {
 
         tile.update();
     }
+
+    /* Group the tiles the next two passes look at by region, in map order, so each zone
+     * only walks the tiles in its own region instead of the whole map. The passes visit
+     * the same tiles in the same order as scanning the whole map did, so the results are
+     * the same. (Tile types and regions don't change during the day. Regions are always
+     * >= 0: tileChanged() recomputes them on load and whenever tiles change.) */
+    int maxRegion = 0;
+    for (const Tile& tile : this->map.tiles) maxRegion = std::max(maxRegion, tile.region);
+    std::vector<std::vector<int>> industryByRegion(maxRegion + 1);              // pass 2
+    std::vector<std::vector<int>> industryAndHomesByRegion(maxRegion + 1);      // pass 3
+    for (int pos = 0; pos < int(this->map.tiles.size()); ++pos) {
+        const Tile& tile = this->map.tiles[pos];
+        if (tile.tileType == TileType::INDUSTRIAL) {
+            industryByRegion[tile.region].push_back(pos);
+            industryAndHomesByRegion[tile.region].push_back(pos);
+        }
+        else if (tile.tileType == TileType::RESIDENTIAL) {
+            industryAndHomesByRegion[tile.region].push_back(pos);
+        }
+    }
+
     /* Run second pass. Mostly handles goods manufacture */
     for (int i = 0; i < this->map.tiles.size(); ++i) {
         Tile& tile = this->map.tiles[this->shuffledTiles[i]];
 
         if (tile.tileType == TileType::INDUSTRIAL) {
             int receivedResources = 0;
-            /* Receive resources from smaller and connected zones */
-            for (auto& tile2 : this->map.tiles) {
-                if (tile2.region == tile.region && tile2.tileType == TileType::INDUSTRIAL) {
-                    if (tile2.production > 0) {
-                        ++receivedResources;
-                        --tile2.production;
-                    }
-                    if (receivedResources >= tile.tileVariant + 1) break;
+            /* Receive resources from smaller and connected zones (industry in the same region) */
+            for (const int pos2 : industryByRegion[tile.region]) {
+                Tile& tile2 = this->map.tiles[pos2];
+                if (tile2.production > 0) {
+                    ++receivedResources;
+                    --tile2.production;
                 }
+                if (receivedResources >= tile.tileVariant + 1) break;
             }
             /* Turn resources into goods */
             tile.storedGoods += (receivedResources + tile.production) * (tile.tileVariant + 1);
@@ -210,18 +230,19 @@ void City::update(float dt) {
         if (tile.tileType == TileType::COMMERCIAL) {
             int receivedGoods = 0;
             double maxCustomers = 0.0;
-            for (auto& tile2 : this->map.tiles) {
-                if (tile2.region == tile.region &&
-                    tile2.tileType == TileType::INDUSTRIAL &&
-                    tile2.storedGoods > 0) {
+            /* Buy goods from connected industry, and count connected residents as customers,
+             * until the shop has all the goods it can take (industry and homes in the same
+             * region, in map order: residents after that point are not counted) */
+            for (const int pos2 : industryAndHomesByRegion[tile.region]) {
+                Tile& tile2 = this->map.tiles[pos2];
+                if (tile2.tileType == TileType::INDUSTRIAL && tile2.storedGoods > 0) {
                     while (tile2.storedGoods > 0 && receivedGoods != tile.tileVariant + 1) {
                         --tile2.storedGoods;
                         ++receivedGoods;
                         industrialRevenue += 100 * (1.0 - industrialTax);
                     }
                 }
-                else if (tile2.region == tile.region &&
-                    tile2.tileType == TileType::RESIDENTIAL) {
+                else if (tile2.tileType == TileType::RESIDENTIAL) {
                     maxCustomers += tile2.population;
                 }
                 if (receivedGoods == tile.tileVariant + 1) break;
