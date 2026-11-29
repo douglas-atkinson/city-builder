@@ -43,9 +43,8 @@ void GameStateStart::handleInput() {
 					float(resized->size.y) / float(texSize.y)
 				});
 			}
-			/* Keep the menu centred; show() re-positions the entries */
+			/* Keep the menu centred */
 			this->menu.setPosition(sf::Vector2f(resized->size) * 0.5f);
-			this->menu.show();
 		}
 		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
 			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();
@@ -57,8 +56,7 @@ void GameStateStart::handleInput() {
 		else if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
 			/* click a menu entry */
 			if (mousePressed->button == sf::Mouse::Button::Left) {
-				std::string msg = this->menu.activate((sf::Vector2f)mousePressed->position);
-				if (msg == "load_game") {
+				if (this->menu.activate((sf::Vector2f)mousePressed->position) == "load_game") {
 					this->loadgame();
 				}
 			}

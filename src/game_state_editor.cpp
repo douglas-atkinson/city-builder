@@ -216,7 +216,6 @@ void GameStateEditor::handleInput() {
 			/* Keep the info bar along the bottom of the window, full width */
 			this->infoBar.setDimensions(sf::Vector2f(resized->size.x / 5.0f, 16));
 			this->infoBar.setPosition(sf::Vector2f(0, float(resized->size.y) - 16));
-			this->infoBar.show();
 		}
 		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
 			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();
