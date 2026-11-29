@@ -209,20 +209,21 @@ If the file is missing, an error is printed to the console and the map is empty.
 ### `city_map.dat` – tiles
 
 A 64 × 64 grid of tiles drawn in an isometric (diamond) layout, with the camera centred on the
-map. Each tile's footprint is 16 × 8 pixels at normal zoom; zone and road tiles use taller
-sprites. The supplied map is grass and forest with a river running through it.
+map. Each tile's footprint is 16 × 8 pixels at normal zoom; zone tiles use sprites two tiles
+(16 px) tall. The supplied map is grass and forest with a river running through it.
 
-Tile types and their textures are set up in `Game::loadTiles()` (`game.cpp`):
+Tile types are set up in `Game::loadTiles()` (`game.cpp`). Each type gets its game data (a
+`Tile`) and how it looks (a `TileArt`, see [Drawing the map](#drawing-the-map)):
 
-| Tile | Texture | Notes |
-|------|---------|-------|
-| Grass | `grass.png` | |
-| Forest | `forest.png` | |
-| Water | `water.png` | Animated (4 frames); cannot be built on |
-| Residential | `residential.png` | 6 building levels, 50 residents per level |
-| Commercial | `commercial.png` | 4 building levels, 50 workers per level |
-| Industrial | `industrial.png` | 4 building levels, 50 workers per level |
-| Road | `road.png` | 11 variants, chosen by neighbouring roads |
+| Tile | Texture | Sprite height | Notes |
+|------|---------|---------------|-------|
+| Grass | `grass.png` | 1 tile | |
+| Forest | `forest.png` | 1 tile | |
+| Water | `water.png` | 1 tile | Animated (4 frames, ½ second each); cannot be built on |
+| Residential | `residential.png` | 2 tiles | 6 building levels, 50 residents per level |
+| Commercial | `commercial.png` | 2 tiles | 4 building levels, 50 workers per level |
+| Industrial | `industrial.png` | 2 tiles | 4 building levels, 50 workers per level |
+| Road | `road.png` | 1 tile | 11 variants, chosen by neighbouring roads |
 
 The file is raw binary with no header: width × height tile records, row by row, 24 bytes each
 (native byte order, little-endian on x86/x64):
@@ -260,6 +261,57 @@ The console shows where the city was saved, or why saving failed.
 
 `saves/` is listed in `.gitignore`, in case the game is ever run from the project folder.
 
+## Drawing the map
+
+Game data and drawing are kept apart:
+
+- **`Tile`** (`tile.h`) is game data only: type, variant, region, cost, population, building
+  levels, production, and goods. It doesn't use SFML, and it is 40 bytes.
+- **`TileArt`** (`map_renderer.h`) is how a tile type looks:
+  - its texture
+  - its sprite height in tiles
+  - one animation per variant
+- **`MapRenderer`** (`map_renderer.h` / `.cpp`) draws a `Map` using the `TileArt`. The editor
+  owns one.
+
+A tile type's sprite sheet has one row per variant (building level or road direction) and one
+column per animation frame. Each frame is 16 px wide and 8 px × the sprite height tall.
+
+### How the map is drawn
+
+Every frame, `MapRenderer::draw()` advances the animations and rebuilds its vertex arrays (two
+triangles per tile, in world coordinates). It then draws:
+
+1. **All flat tiles** (sprite height 1): one draw call per tile type, in any order.
+2. **All buildings** (taller sprites): back to front, one draw call per run of neighbouring
+   buildings that share a texture.
+
+That is a handful of draw calls for the whole map instead of one per tile (4,096). Selected
+tiles get a grey vertex colour.
+
+This order gives the same picture as drawing every tile back to front, because of two
+properties of the tile art:
+
+- Flat sprites stay inside their own diamond and have no semi-transparent pixels, so they
+  never overlap each other.
+- No flat tile covers any part of a building; only buildings can cover the tiles behind them.
+
+**New tile art must keep both properties**, or the draw order would show. For example, a tree
+that sticks up above its tile should be given a sprite height of 2.
+
+Each sprite sheet keeps its own texture, so texture sampling is unchanged. At normal zoom,
+zoomed in, and at any window size, the map looks exactly as it did when each tile was drawn
+on its own. Zoomed out (×2 or more), a few hundred pixels on borders between different tile
+types can show the neighbouring tile's colour instead. You can't see this in practice.
+
+### Animation
+
+Animations are timed per tile type and variant, not per tile. One `AnimationHandler` clock
+is kept for each type and variant in use, and every tile showing it shares that clock.
+
+All water tiles animate in step, as they always did. A zone that grows one level past its
+last sprite row keeps showing the last row.
+
 ## The GUI
 
 `gui.h` / `gui.cpp` provide a small menu system:
@@ -281,7 +333,7 @@ Each state keeps its menus in a `std::map<std::string, Gui>`:
 | State | Gui | Contents |
 |-------|-----|----------|
 | Start screen | `"menu"` | **Load Game** button (message `"load_game"`) |
-| Editor | `"rightClickMenu"` | Tile menu; each entry's message is the tile's name in the tile atlas |
+| Editor | `"rightClickMenu"` | Tile menu, built from the editor's `menuTiles[]` list of tile types; a click picks the tile by entry index |
 | Editor | `"selectionCostText"` | Cost shown next to the mouse while selecting (`"text"` style) |
 | Editor | `"infoBar"` | Horizontal bar of 5 entries along the bottom, updated every frame |
 
@@ -294,16 +346,17 @@ city-builder/
 ├── media/                  Textures, font, and the city (city_cfg.dat, city_map.dat)
 └── src/
     ├── main.cpp                Entry point – creates Game and pushes the start state
-    ├── game.h / game.cpp       Window, textures, tile atlas, fonts, styles, state stack, main loop
+    ├── game.h / game.cpp       Window, textures, tile data and art, fonts, styles, state stack, main loop
     ├── game_state.h / .cpp     Abstract base class for game states
     ├── game_state_start.*      Start screen state with the Load Game menu
     ├── game_state_editor.*     Editor state: map view, tile menu, selection and placing, info bar
     ├── city.*                  City: settings, simulation, placing tiles (bulldoze), load/save (media/ or saves/)
     ├── gui.*                   GUI system: styles, menu entries, menus
-    ├── map.*                   Map: load/save, isometric drawing, selection, connected regions, road directions
+    ├── map.*                   Map: load/save, isometric projection, selection, connected regions, road directions (no drawing)
+    ├── map_renderer.*          TileArt (how a tile type looks) and MapRenderer (draws a Map in a few batches)
     ├── texture_manager.*       Loads textures once and hands out references by name
     ├── animation_handler.*     Sprite-sheet animation (frame selection over time)
-    └── tile.*                  Map tile: type, sprite/animation, cost, population, production
+    └── tile.*                  Map tile game data: type, variant, region, cost, population, production (no SFML)
 ```
 
 ### How it fits together
@@ -311,7 +364,8 @@ city-builder/
 - `Game` owns these, and runs the main loop:
   - the `sf::RenderWindow` and the `TextureManager`
   - the shared background sprite
-  - the tile atlas (one prototype `Tile` per tile type)
+  - the tile atlas (one prototype `Tile` per tile type) and the tile art (one `TileArt` per
+    tile type), both keyed by `TileType`
   - the fonts and GUI style sheets
   - a stack of `GameState` pointers
 
@@ -325,16 +379,22 @@ city-builder/
   `city_map.dat`. `Ctrl+S` calls `City::save()`, which writes both files to `saves/`.
 - The editor draws three layers:
   1. the background, in `guiView` (fixed to the window)
-  2. the map, in `gameView` (the camera that pans and zooms)
+  2. the map, in `gameView` (the camera that pans and zooms), drawn by its `MapRenderer`
   3. its GUIs, in `guiView` again
 - `GameStateEditor::update()` calls `City::update(dt)` and refreshes the info bar.
 - When you drag with the left button:
-  1. The editor converts the mouse position from screen to map tile coordinates.
-  2. It calls `Map::select()`, which marks each tile in `Map::selected` as selected or
-     invalid. `Map::draw()` shades those tiles.
-  3. On release, `City::bulldoze()` copies the chosen tile from the atlas onto every
-     selected tile.
-  4. The funds are charged, and `City::tileChanged()` updates road directions and regions.
+  1. The editor converts the mouse position to map tile coordinates with
+     `Map::worldToTile()`.
+  2. It calls `City::selectForPlacing()`. That applies the placement rules and calls
+     `Map::select()`, which marks each tile in `Map::selected` as selected or invalid.
+     `MapRenderer` shades those tiles, and `City::selectionCost()` gives the cost shown next
+     to the mouse.
+  3. On release, it calls `City::placeOnSelection()`:
+     - checks the funds
+     - copies the chosen tile from the atlas onto every valid selected tile
+       (`City::bulldoze()`)
+     - charges the funds
+     - calls `City::tileChanged()` to update road directions and regions
 
 ## Project history
 
@@ -349,10 +409,30 @@ were:
 
 A few existing bugs were also fixed so the game builds and runs.
 
+### Code improvements
+
+The code is being improved step by step without changing how the game looks or behaves.
+After each step, save files are compared byte for byte with the previous build, and
+screenshots pixel for pixel.
+
+1. `int` sizes and coordinates instead of mixed `unsigned`/`int`. A single `Tile::region`.
+   Tile prototypes looked up by `TileType` instead of by name.
+2. Placement rules, selection cost, and placing moved from the editor into `City`. The
+   isometric maths is in one place (`Map::tileToWorld()` / `worldToTile()`).
+3. Tile data split from tile art; the map is drawn by `MapRenderer` in a handful of batches.
+   - Draw calls for the map: 4,096 per frame → a handful.
+   - Time in the editor's `draw()`: 18.2 → 3.9 ms (Debug build).
+   - Memory per tile: 384 → 40 bytes.
+
 ## Roadmap
 
 - More than one save (choose a city name, or a load menu on the start screen)
 - An on-screen "saved" message instead of only the console
 - More HUD: tax controls, a pause / speed control, and messages
 - Immigration, so the population can keep growing after the starting pool is used up
-- Code clean-up (ownership of states, resource management)
+- More code improvements:
+  - a faster daily simulation (group tiles by region instead of scanning the whole map)
+  - named GUI members instead of string lookups
+  - `std::unique_ptr` ownership of states
+  - updating animations in `update()` instead of `draw()`
+  - keeping the remaining SFML types out of `Map` and `City`
