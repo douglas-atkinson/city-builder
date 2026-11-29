@@ -9,6 +9,12 @@
 /* The city the editor loads and saves: saves/city_*.dat if saved, otherwise media/city_*.dat */
 static const std::string cityName = "city";
 
+/* The tiles offered by the right-click menu, in menu order (entry i places menuTiles[i]) */
+static const TileType menuTiles[] = {
+	TileType::GRASS, TileType::FOREST, TileType::RESIDENTIAL,
+	TileType::COMMERCIAL, TileType::INDUSTRIAL, TileType::ROAD
+};
+
 GameStateEditor::GameStateEditor(Game * game)
 	: GameState(game),
 	  actionState(ActionState::NONE),
@@ -21,20 +27,19 @@ GameStateEditor::GameStateEditor(Game * game)
 	  zoomLevel(1.0f),
 	  selectionStart({0, 0}),
 	  selectionEnd({ 0, 0 }),
-	  currentTile(&game->tileAtlas.at("grass")) {
+	  currentTile(&game->tileAtlas.at(TileType::GRASS)) {
 
 	this->city.shuffleTiles();
 
 	/* Create gui elements */
+	/* Tile menu: one entry per menuTiles[] tile, labelled with its name and cost, e.g. "Road $100".
+	 * Entries are picked by index (see handleInput), so their messages are not used. */
+	std::vector<std::pair<std::string, std::string>> tileMenuEntries;
+	for (const TileType type : menuTiles) {
+		tileMenuEntries.emplace_back(tileTypeToStr(type) + " $" + this->game->tileAtlas.at(type).getCost(), "");
+	}
 	this->guiSystem.emplace("rightClickMenu", Gui(sf::Vector2f(196, 16), 2, false, this->game->stylesheets.at("button"),
-		{
-			std::make_pair("Flatten $" + this->game->tileAtlas.at("grass").getCost(), "grass"),
-			std::make_pair("Forest $" + this->game->tileAtlas.at("forest").getCost(), "forest"),
-			std::make_pair("Residential Zone $" + this->game->tileAtlas.at("residential").getCost(), "residential"),
-			std::make_pair("Commercial Zone $" + this->game->tileAtlas.at("commercial").getCost(), "commercial"),
-			std::make_pair("Industrial Zone $" + this->game->tileAtlas.at("industrial").getCost(), "industrial"),
-			std::make_pair("Road $" + this->game->tileAtlas.at("road").getCost(), "road")
-		}));
+		tileMenuEntries));
 
 	this->guiSystem.emplace("selectionCostText", Gui(sf::Vector2f(196, 16), 0, false, this->game->stylesheets.at("text"),
 		{ std::make_pair("", "") }));
@@ -138,8 +143,8 @@ void GameStateEditor::handleInput() {
 			else if (mousePressed->button == sf::Mouse::Button::Left) {
 				/* Select a context menu entry */
 				if (this->guiSystem.at("rightClickMenu").visible == true) {
-					std::string msg = this->guiSystem.at("rightClickMenu").activate((sf::Vector2f)mousePressed->position);
-					if (msg != "null") this->currentTile = &this->game->tileAtlas.at(msg);
+					const int entry = this->guiSystem.at("rightClickMenu").getEntry((sf::Vector2f)mousePressed->position);
+					if (entry >= 0) this->currentTile = &this->game->tileAtlas.at(menuTiles[entry]);
 
 					this->guiSystem.at("rightClickMenu").hide();
 				}
@@ -184,7 +189,7 @@ void GameStateEditor::handleInput() {
 					/* Replace tiles if enough funds and a tile is selected */
 					if (this->currentTile != nullptr)
 					{
-						unsigned int cost = this->currentTile->cost * this->city.map.numSelected;
+						const int cost = this->currentTile->cost * this->city.map.numSelected;
 						if (this->city.funds >= cost)
 						{
 							this->city.bulldoze(*this->currentTile);

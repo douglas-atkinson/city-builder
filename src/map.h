@@ -11,24 +11,25 @@
 
 class Map {
 private:
-	void depthfirstsearch(std::vector<TileType>& whitelist,
-		sf::Vector2i pos, int label, int regionType = 0);
+	void depthfirstsearch(const std::vector<TileType>& whitelist, sf::Vector2i pos, int label);
 
 public:
-	unsigned int width;
-	unsigned int height;
+	int width;
+	int height;
 
 	std::vector<Tile> tiles;
 
 	/* Resource map */
 	std::vector<int> resources;
 
-	unsigned int tileSize;
-	unsigned int numRegions[1];
+	int tileSize;
+
+	/* Number of transport region labels used + 1 (labels start at 1; 0 = not in a region) */
+	int numRegions;
 
 	/* 0 = Deselected, 1 = Selected, 2 = Invalid */
 	std::vector<char> selected;
-	unsigned int numSelected;
+	int numSelected;
 
 	// Select the tiles within the bounds
 	void select(sf::Vector2i start, sf::Vector2i end, std::vector < TileType> blacklist);
@@ -37,8 +38,7 @@ public:
 	void clearSelected();
 
 	// Load map from disk
-	void load(const std::string& filename, unsigned int width, unsigned int height,
-		std::map<std::string, Tile>& tileAtlas);
+	void load(const std::string& filename, int width, int height, const TileAtlas& tileAtlas);
 
 	// Save map to disk
 	bool save(const std::string& filename);   // returns false (and prints why) on failure
@@ -46,9 +46,9 @@ public:
 	// Draw the map
 	void draw(sf::RenderWindow& window, float dt);
 
-	// Checks if one position in the map is connected to another by 
-	// only traversing tiles in the whitelist
-	void findConnectedRegions(std::vector<TileType> whitelist, int regionType = 0);
+	// Label connected groups of whitelisted tiles: tiles in the same group get the same
+	// Tile::region (1, 2, ...); all other tiles get 0
+	void findConnectedRegions(const std::vector<TileType>& whitelist);
 
 	// Update the direction of directional tiles so that they face the correct way
 	// Used to orient roads, pylons, rivers, etc
@@ -56,8 +56,7 @@ public:
 
 	Map();
 
-	Map(const std::string& filename, unsigned int width, unsigned int height,
-		std::map<std::string, Tile>& tileAtlas);
+	Map(const std::string& filename, int width, int height, const TileAtlas& tileAtlas);
 };
 
 

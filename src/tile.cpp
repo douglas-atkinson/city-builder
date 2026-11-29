@@ -6,15 +6,15 @@
 #include "tile.h"
 
 Tile::Tile(
-    const unsigned int tileSize, const unsigned int height, sf::Texture& texture,
+    const int tileSize, const int height, sf::Texture& texture,
     const std::vector<Animation>& animations, const TileType tileType,
-    const unsigned int cost, const unsigned int maxPopPerLevel, const unsigned int maxLevels
+    const int cost, const int maxPopPerLevel, const int maxLevels
 )
-    : animHandler(sf::IntRect({ 0, 0 }, { static_cast<int>(tileSize * 2), static_cast<int>(tileSize * height) })),
+    : animHandler(sf::IntRect({ 0, 0 }, { tileSize * 2, tileSize * height })),
       sprite(texture),
       tileType(tileType),
       tileVariant(0),
-      regions{ 0 },
+      region(0),
       cost(cost),
       population(0),
       maxPopPerLevel(maxPopPerLevel),
@@ -22,7 +22,7 @@ Tile::Tile(
       production(0),
       storedGoods(0)
 {
-    this->sprite.setOrigin(sf::Vector2f(0.0f, tileSize * (height - 1)));
+    this->sprite.setOrigin(sf::Vector2f(0.0f, float(tileSize * (height - 1))));
     for (const auto& animation : animations)
     {
         this->animHandler.addAnim(animation);

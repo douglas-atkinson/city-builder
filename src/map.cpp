@@ -9,11 +9,10 @@
 #include "map.h"
 #include "tile.h"
 
-void Map::depthfirstsearch(std::vector<TileType>& whitelist, sf::Vector2i pos, 
-	int label, int regionType) {
+void Map::depthfirstsearch(const std::vector<TileType>& whitelist, sf::Vector2i pos, int label) {
 	if (pos.x < 0 || pos.x >= this->width) return;
 	if (pos.y < 0 || pos.y >= this->height) return;
-	if (this->tiles[pos.y * this->width + pos.x].regions[regionType] != 0) return;
+	if (this->tiles[pos.y * this->width + pos.x].region != 0) return;
 	bool found = false;
 	for (auto type : whitelist) {
 		if (type == this->tiles[pos.y * this->width + pos.x].tileType) 	{
@@ -23,12 +22,12 @@ void Map::depthfirstsearch(std::vector<TileType>& whitelist, sf::Vector2i pos,
 	}
 	if (!found) return;
 
-	this->tiles[pos.y * this->width + pos.x].regions[regionType] = label;
+	this->tiles[pos.y * this->width + pos.x].region = label;
 
-	depthfirstsearch(whitelist, pos + sf::Vector2i(-1, 0), label, regionType);
-	depthfirstsearch(whitelist, pos + sf::Vector2i(0, 1), label, regionType);
-	depthfirstsearch(whitelist, pos + sf::Vector2i(1, 0), label, regionType);
-	depthfirstsearch(whitelist, pos + sf::Vector2i(0, -1), label, regionType);
+	depthfirstsearch(whitelist, pos + sf::Vector2i(-1, 0), label);
+	depthfirstsearch(whitelist, pos + sf::Vector2i(0, 1), label);
+	depthfirstsearch(whitelist, pos + sf::Vector2i(1, 0), label);
+	depthfirstsearch(whitelist, pos + sf::Vector2i(0, -1), label);
 }
 
 void Map::select(sf::Vector2i start, sf::Vector2i end, std::vector<TileType> blacklist) {
@@ -36,18 +35,15 @@ void Map::select(sf::Vector2i start, sf::Vector2i end, std::vector<TileType> bla
 	if (end.y < start.y) std::swap(start.y, end.y);
 	if (end.x < start.x) std::swap(start.x, end.x);
 
-	// Clamp in range (compare as int: width/height are unsigned, and a negative
-	// coordinate would otherwise convert to a huge value and clamp to the far edge)
-	const int w = int(this->width);
-	const int h = int(this->height);
-	if (end.x >= w)			end.x = w - 1;
-	else if (end.x < 0)		end.x = 0;
-	if (end.y >= h)			end.y = h - 1;
-	else if (end.y < 0)		end.y = 0;
-	if (start.x >= w)		start.x = w - 1;
-	else if (start.x < 0)	start.x = 0;
-	if (start.y >= h)		start.y = h - 1;
-	else if (start.y < 0)	start.y = 0;
+	// Clamp in range
+	if (end.x >= this->width)		end.x = this->width - 1;
+	else if (end.x < 0)				end.x = 0;
+	if (end.y >= this->height)		end.y = this->height - 1;
+	else if (end.y < 0)				end.y = 0;
+	if (start.x >= this->width)		start.x = this->width - 1;
+	else if (start.x < 0)			start.x = 0;
+	if (start.y >= this->height)	start.y = this->height - 1;
+	else if (start.y < 0)			start.y = 0;
 
 	for (int y = start.y; y <= end.y; ++y) {
 		for (int x = start.x; x <= end.x; ++x) {
@@ -71,8 +67,7 @@ void Map::clearSelected() {
 	this->numSelected = 0;
 }
 
-void Map::load(const std::string& filename, unsigned int width, unsigned int height,
-	std::map<std::string, Tile>& tileAtlas) {
+void Map::load(const std::string& filename, int width, int height, const TileAtlas& tileAtlas) {
 	/* Start from an empty map, so a failed load (or loading twice) never leaves stale tiles */
 	this->tiles.clear();
 	this->resources.clear();
@@ -96,34 +91,15 @@ void Map::load(const std::string& filename, unsigned int width, unsigned int hei
 
 		TileType tileType = TileType::VOID;   // stays VOID (grass) if the read fails
 		inputFile.read((char*)&tileType, sizeof(int));
-		switch (tileType) {
-		default:
-		case TileType::VOID:
-		case TileType::GRASS:
-			this->tiles.push_back(tileAtlas.at("grass"));
-			break;
-		case TileType::FOREST:
-			this->tiles.push_back(tileAtlas.at("forest"));
-			break;
-		case TileType::WATER:
-			this->tiles.push_back(tileAtlas.at("water"));
-			break;
-		case TileType::RESIDENTIAL:
-			this->tiles.push_back(tileAtlas.at("residential"));
-			break;
-		case TileType::COMMERCIAL:
-			this->tiles.push_back(tileAtlas.at("commercial"));
-			break;
-		case TileType::INDUSTRIAL:
-			this->tiles.push_back(tileAtlas.at("industrial"));
-			break;
-		case TileType::ROAD:
-			this->tiles.push_back(tileAtlas.at("road"));
-			break;
-		}
+
+		/* Copy the prototype tile for this type. VOID, and any value with no prototype
+		 * (e.g. a corrupt file), load as grass. */
+		const auto prototype = tileAtlas.find(tileType);
+		this->tiles.push_back(prototype != tileAtlas.end() ? prototype->second : tileAtlas.at(TileType::GRASS));
+
 		Tile& tile = this->tiles.back();
 		inputFile.read((char*)&tile.tileVariant, sizeof(int));
-		inputFile.read((char*)&tile.regions, sizeof(int) * 1);
+		inputFile.read((char*)&tile.region, sizeof(int));
 		inputFile.read((char*)&tile.population, sizeof(double));
 		inputFile.read((char*)&tile.storedGoods, sizeof(float));
 	}
@@ -147,7 +123,7 @@ bool Map::save(const std::string & filename) {
 	for (const auto& tile : this->tiles) {
 		outputFile.write((const char*)&tile.tileType, sizeof(int));
 		outputFile.write((const char*)&tile.tileVariant, sizeof(int));
-		outputFile.write((const char*)&tile.regions, sizeof(int) * 1);   // regions has 1 entry; must match load()
+		outputFile.write((const char*)&tile.region, sizeof(int));
 		outputFile.write((const char*)&tile.population, sizeof(double));
 		outputFile.write((const char*)&tile.storedGoods, sizeof(float));
 	}
@@ -165,8 +141,8 @@ void Map::draw(sf::RenderWindow & window, float dt) {
 		for (int x = 0; x < this->width; ++x) {
 			/* Set the position of the tile in the 2d world */
 			sf::Vector2f pos;
-			pos.x = (x - y) * this->tileSize + this->width * this->tileSize;
-			pos.y = (x + y) * this->tileSize * 0.5;
+			pos.x = float((x - y) * this->tileSize + this->width * this->tileSize);
+			pos.y = (x + y) * this->tileSize * 0.5f;
 			this->tiles[y * this->width + x].sprite.setPosition(pos);
 
 			/* Change the colour if the tile is selected */
@@ -183,10 +159,10 @@ void Map::draw(sf::RenderWindow & window, float dt) {
 	}
 }
 
-void Map::findConnectedRegions(std::vector<TileType> whitelist, int regionType) {
+void Map::findConnectedRegions(const std::vector<TileType>& whitelist) {
 	int regions = 1;
 
-	for (auto& tile : this->tiles) tile.regions[regionType] = 0;
+	for (auto& tile : this->tiles) tile.region = 0;
 
 	for (int y = 0; y < this->height; ++y) {
 		for (int x = 0; x < this->width; ++x) {
@@ -197,12 +173,12 @@ void Map::findConnectedRegions(std::vector<TileType> whitelist, int regionType) 
 					break;
 				}
 			}
-			if (this->tiles[y * this->width + x].regions[regionType] == 0 && found) {
-				depthfirstsearch(whitelist, sf::Vector2i(x, y), regions++, regionType);
+			if (this->tiles[y * this->width + x].region == 0 && found) {
+				depthfirstsearch(whitelist, sf::Vector2i(x, y), regions++);
 			}
 		}
 	}
-	this->numRegions[regionType] = regions;
+	this->numRegions = regions;
 }
 
 void Map::updateDirection(TileType tileType) {
@@ -268,11 +244,10 @@ void Map::updateDirection(TileType tileType) {
 }
 
 Map::Map()
-	: width(0), height(0), tileSize(8), numRegions{ 1 }, numSelected(0)
+	: width(0), height(0), tileSize(8), numRegions(1), numSelected(0)
 {}
 
-Map::Map(const std::string & filename, unsigned int width, unsigned int height,
-	std::map<std::string, Tile>&tileAtlas)
+Map::Map(const std::string & filename, int width, int height, const TileAtlas& tileAtlas)
 	: Map()   // initialize every member first; load() then sets width, height and tiles
 {
 	load(filename, width, height, tileAtlas);

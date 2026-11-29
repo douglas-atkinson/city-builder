@@ -26,42 +26,39 @@ TextureManager Game::loadTextures() {
 
 void Game::loadTiles() {
 	Animation staticAnim(0, 0, 1.0f);
-	// Tile has no default constructor, so use insert_or_assign (not tileAtlas[...] = ...)
-	this->tileAtlas.insert_or_assign("grass",
-		Tile(this->tileSize, 1, texmgr.getRef("grass"),
-			{ staticAnim },
-			TileType::GRASS, 50, 0, 1));
-	this->tileAtlas.insert_or_assign("forest", 
-		Tile(this->tileSize, 1, texmgr.getRef("forest"),
+
+	// The atlas is keyed by each tile's own type. Tile has no default constructor,
+	// so use insert_or_assign (not tileAtlas[...] = ...)
+	auto add = [this](const Tile& tile) { this->tileAtlas.insert_or_assign(tile.tileType, tile); };
+
+	add(Tile(this->tileSize, 1, texmgr.getRef("grass"),
+		{ staticAnim },
+		TileType::GRASS, 50, 0, 1));
+	add(Tile(this->tileSize, 1, texmgr.getRef("forest"),
 		{ staticAnim },
 		TileType::FOREST, 100, 0, 1));
-	this->tileAtlas.insert_or_assign("water", 
-		Tile(this->tileSize, 1, texmgr.getRef("water"),
-			{ Animation(0, 3, 0.5f),
-			Animation(0, 3, 0.5f),
-			Animation(0, 3, 0.5f) },
-			TileType::WATER, 0, 0, 1));
-	this->tileAtlas.insert_or_assign("residential", 
-		Tile(this->tileSize, 2, texmgr.getRef("residential"),
-			{ staticAnim, staticAnim, staticAnim,
-			staticAnim, staticAnim, staticAnim },
-			TileType::RESIDENTIAL, 300, 50, 6));
-	this->tileAtlas.insert_or_assign("commercial", 
-		Tile(this->tileSize, 2, texmgr.getRef("commercial"),
-			{ staticAnim, staticAnim, staticAnim, staticAnim },
-			TileType::COMMERCIAL, 300, 50, 4));
-	this->tileAtlas.insert_or_assign("industrial", 
-		Tile(this->tileSize, 2, texmgr.getRef("industrial"),
-			{ staticAnim, staticAnim, staticAnim,
-			staticAnim },
-			TileType::INDUSTRIAL, 300, 50, 4));
-	this->tileAtlas.insert_or_assign("road", 
-		Tile(this->tileSize, 1, texmgr.getRef("road"),
-			{ staticAnim, staticAnim, staticAnim,
-			staticAnim, staticAnim, staticAnim,
-			staticAnim, staticAnim, staticAnim,
-			staticAnim, staticAnim },
-			TileType::ROAD, 100, 0, 1));
+	add(Tile(this->tileSize, 1, texmgr.getRef("water"),
+		{ Animation(0, 3, 0.5f),
+		Animation(0, 3, 0.5f),
+		Animation(0, 3, 0.5f) },
+		TileType::WATER, 0, 0, 1));
+	add(Tile(this->tileSize, 2, texmgr.getRef("residential"),
+		{ staticAnim, staticAnim, staticAnim,
+		staticAnim, staticAnim, staticAnim },
+		TileType::RESIDENTIAL, 300, 50, 6));
+	add(Tile(this->tileSize, 2, texmgr.getRef("commercial"),
+		{ staticAnim, staticAnim, staticAnim, staticAnim },
+		TileType::COMMERCIAL, 300, 50, 4));
+	add(Tile(this->tileSize, 2, texmgr.getRef("industrial"),
+		{ staticAnim, staticAnim, staticAnim,
+		staticAnim },
+		TileType::INDUSTRIAL, 300, 50, 4));
+	add(Tile(this->tileSize, 1, texmgr.getRef("road"),
+		{ staticAnim, staticAnim, staticAnim,
+		staticAnim, staticAnim, staticAnim,
+		staticAnim, staticAnim, staticAnim,
+		staticAnim, staticAnim },
+		TileType::ROAD, 100, 0, 1));
 }
 
 void Game::loadStyleSheets() {

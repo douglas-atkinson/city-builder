@@ -34,7 +34,7 @@ public:
 	TextureManager texmgr;     // must be declared before background
 	sf::Sprite background;
 
-	std::map<std::string, Tile> tileAtlas;
+	TileAtlas tileAtlas;
 	std::map<std::string, GuiStyle> stylesheets;
 	std::map<std::string, sf::Font> fonts;
 

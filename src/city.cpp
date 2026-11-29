@@ -33,13 +33,13 @@ City::City()
     earnings(0), funds(0), day(0)
 {}
 
-City::City(std::string cityName, int tileSize, std::map<std::string, Tile>&tileAtlas)
+City::City(std::string cityName, int tileSize, const TileAtlas& tileAtlas)
     : City() {
     this->map.tileSize = tileSize;
     load(cityName, tileAtlas);
 }
 
-void City::load(std::string cityName, std::map<std::string, Tile>&tileAtlas) {
+void City::load(std::string cityName, const TileAtlas& tileAtlas) {
     int width = 0;
     int height = 0;
 
@@ -189,7 +189,7 @@ void City::update(float dt) {
             int receivedResources = 0;
             /* Receive resources from smaller and connected zones */
             for (auto& tile2 : this->map.tiles) {
-                if (tile2.regions[0] == tile.regions[0] && tile2.tileType == TileType::INDUSTRIAL) {
+                if (tile2.region == tile.region && tile2.tileType == TileType::INDUSTRIAL) {
                     if (tile2.production > 0) {
                         ++receivedResources;
                         --tile2.production;
@@ -209,7 +209,7 @@ void City::update(float dt) {
             int receivedGoods = 0;
             double maxCustomers = 0.0;
             for (auto& tile2 : this->map.tiles) {
-                if (tile2.regions[0] == tile.regions[0] &&
+                if (tile2.region == tile.region &&
                     tile2.tileType == TileType::INDUSTRIAL &&
                     tile2.storedGoods > 0) {
                     while (tile2.storedGoods > 0 && receivedGoods != tile.tileVariant + 1) {
@@ -218,7 +218,7 @@ void City::update(float dt) {
                         industrialRevenue += 100 * (1.0 - industrialTax);
                     }
                 }
-                else if (tile2.regions[0] == tile.regions[0] &&
+                else if (tile2.region == tile.region &&
                     tile2.tileType == TileType::RESIDENTIAL) {
                     maxCustomers += tile2.population;
                 }
@@ -285,7 +285,7 @@ void City::tileChanged() {
         {
             TileType::ROAD, TileType::RESIDENTIAL,
             TileType::COMMERCIAL, TileType::INDUSTRIAL
-        }, 0);
+        });
 }
 
 double City::getHomeless() {
@@ -299,7 +299,7 @@ double City::getUnemployed() {
 double City::distributePool(double& pool, Tile& tile, double rate) {
     const static int moveRate = 4;
 
-    unsigned int maxPop = tile.maxPopPerLevel * (tile.tileVariant + 1);
+    int maxPop = tile.maxPopPerLevel * (tile.tileVariant + 1);
 
     /* If there is room in the zone, move up to 4 people from the pool into the zone */
     if (pool > 0) {
