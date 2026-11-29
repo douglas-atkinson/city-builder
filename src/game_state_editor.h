@@ -2,9 +2,13 @@
 #define GAME_STATE_EDITOR_H
 
 #include <SFML/Graphics.hpp>
+#include <string>
+#include <map>
+
 #include "game_state.h"
 #include "map.h"
 #include "tile.h"
+#include "city.h"
 
 enum class ActionState {NONE, PANNING, SELECTING};
 
@@ -12,7 +16,7 @@ class GameStateEditor : public GameState {
 private:
 	ActionState actionState;
 
-	Map map;            // declared before gameView: gameView is centred on the map
+	City city;
 
 	sf::View gameView;
 	sf::View guiView;
@@ -24,6 +28,8 @@ private:
 	sf::Vector2i selectionEnd;
 
 	Tile* currentTile;
+
+	std::map<std::string, Gui> guiSystem;
 
 	/* Snap gameView's top-left edge to whole screen pixels (avoids dotted seams between tiles) */
 	void alignGameViewToPixels();
