@@ -10,8 +10,9 @@ The project is in an early stage. In place so far:
 - in the editor, you can pan and zoom, pick a tile from a right-click menu, and drag to place
   it for money
 - a daily simulation of population, jobs, goods, and taxes, shown in an info bar
+- saving the city with `Ctrl+S`; the editor picks up the save the next time it opens
 
-Saving the city and a fuller HUD are still to come.
+A fuller HUD and more simulation features are still to come.
 
 ## Requirements
 
@@ -71,7 +72,11 @@ uses `cmake -E copy_directory_if_different`:
 - Files in the destination that you deleted from `media/` are not removed.
 
 The game opens on the start screen. Click **Load Game** (or press `Space`) to open the editor
-with the city loaded.
+with the city loaded: your saved city if there is one, otherwise the supplied city (see
+[Saving and loading](#saving-and-loading)).
+
+The game prints messages to its console window, for example which folder the city was loaded
+from, where it was saved, and any file errors.
 
 ### Controls
 
@@ -97,7 +102,8 @@ with the city loaded.
 | Middle mouse button + drag | Pan the map (also closes the menu) |
 | Mouse wheel up | Zoom in (×2) |
 | Mouse wheel down | Zoom out (×2) |
-| `Esc` | Quit |
+| `Ctrl+S` | Save the city to `saves/` |
+| `Esc` | Quit (does not save) |
 
 **Anywhere**
 
@@ -178,7 +184,9 @@ the number in the config file to start with a bigger or smaller population.
 
 ## City files
 
-A city named `city` is stored as two files in `media/`. The editor loads them when it opens.
+A city named `city` is stored as two files, `city_cfg.dat` and `city_map.dat`. The supplied
+starting city is in `media/`; saved cities use the same two files in `saves/` (see
+[Saving and loading](#saving-and-loading)).
 
 ### `city_cfg.dat` – settings
 
@@ -227,12 +235,30 @@ The file is raw binary with no header: width × height tile records, row by row,
 | Population | `double` | 8 |
 | Stored goods | `float` | 4 |
 
-### Saving
+## Saving and loading
 
-`City::save()` writes both files (`Map::save()` writes the map), but it is not yet hooked up
-to any control. It writes them to the `media/` folder next to the executable. Every build
-copies `media/` into that folder and replaces any file that differs from the source, so a
-saved city would be replaced with the original files on the next build.
+Press `Ctrl+S` in the editor to save the city. Nothing is saved automatically, and quitting
+does not save.
+
+| Folder (next to the executable) | Contains | Written by |
+|---------------------------------|----------|------------|
+| `saves/` | Your saved city: `city_cfg.dat`, `city_map.dat` | `Ctrl+S` (the folder is created on the first save) |
+| `media/` | The supplied starting city, plus textures and font | The build (copied from the project's `media/`) |
+
+- **Saving** writes both files to `saves/` and overwrites the previous save. The game never
+  writes to `media/`, so the supplied city is always left as it was.
+- **Loading** happens when the editor opens. If both files exist in `saves/`, the saved city
+  is loaded; otherwise the supplied city in `media/` is loaded.
+- **Rebuilding** only refreshes `media/`. It never touches `saves/`, so your save survives.
+- **To start over** with the supplied city, delete the `saves/` folder (or the two files in
+  it).
+
+Save files use the same formats as the supplied city files above. Settings are written with
+10 significant digits so funds and populations are not rounded. Saving is refused if the map
+is empty (for example after a failed load), so a bad load can never overwrite a good save.
+The console shows where the city was saved, or why saving failed.
+
+`saves/` is listed in `.gitignore`, in case the game is ever run from the project folder.
 
 ## The GUI
 
@@ -272,7 +298,7 @@ city-builder/
     ├── game_state.h / .cpp     Abstract base class for game states
     ├── game_state_start.*      Start screen state with the Load Game menu
     ├── game_state_editor.*     Editor state: map view, tile menu, selection and placing, info bar
-    ├── city.*                  City: settings, simulation, placing tiles (bulldoze), load/save
+    ├── city.*                  City: settings, simulation, placing tiles (bulldoze), load/save (media/ or saves/)
     ├── gui.*                   GUI system: styles, menu entries, menus
     ├── map.*                   Map: load/save, isometric drawing, selection, connected regions, road directions
     ├── texture_manager.*       Loads textures once and hands out references by name
@@ -294,8 +320,9 @@ city-builder/
 - Each state handles its own window events and owns its own `sf::View`s.
 - Clicking **Load Game** (or pressing `Space`) on the start screen pushes a
   `GameStateEditor` on top of the stack.
-- The editor owns a `City`, which loads `city_cfg.dat` and then its `Map`. The map copies
-  tiles from the atlas as it reads `city_map.dat`.
+- The editor owns a `City`, which loads `city_cfg.dat` and then its `Map`, from `saves/` if
+  a save exists, otherwise from `media/`. The map copies tiles from the atlas as it reads
+  `city_map.dat`. `Ctrl+S` calls `City::save()`, which writes both files to `saves/`.
 - The editor draws three layers:
   1. the background, in `guiView` (fixed to the window)
   2. the map, in `gameView` (the camera that pans and zooms)
@@ -324,8 +351,8 @@ A few existing bugs were also fixed so the game builds and runs.
 
 ## Roadmap
 
-- Save and load the city from the editor (`City::save()` already exists)
-- Keep saved cities from being overwritten by the build's copy of `media/`
+- More than one save (choose a city name, or a load menu on the start screen)
+- An on-screen "saved" message instead of only the console
 - More HUD: tax controls, a pause / speed control, and messages
 - Immigration, so the population can keep growing after the starting pool is used up
 - Code clean-up (ownership of states, resource management)
