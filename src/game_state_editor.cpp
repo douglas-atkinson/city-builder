@@ -27,7 +27,7 @@ GameStateEditor::GameStateEditor(Game * game)
 	  zoomLevel(1.0f),
 	  selectionStart({0, 0}),
 	  selectionEnd({ 0, 0 }),
-	  currentTile(&game->tileAtlas.at(TileType::GRASS)) {
+	  currentTile(TileType::GRASS) {
 
 	this->city.shuffleTiles();
 
@@ -88,7 +88,7 @@ void GameStateEditor::update(const float dt) {
 	this->guiSystem.at("infoBar").setEntryText(1, "$" + std::to_string(long(this->city.funds)));
 	this->guiSystem.at("infoBar").setEntryText(2, std::to_string(long(this->city.population)) + " (" + std::to_string(long(this->city.getHomeless())) + ")");
 	this->guiSystem.at("infoBar").setEntryText(3, std::to_string(long(this->city.employable)) + " (" + std::to_string(long(this->city.getUnemployed())) + ")");
-	this->guiSystem.at("infoBar").setEntryText(4, tileTypeToStr(currentTile->tileType));
+	this->guiSystem.at("infoBar").setEntryText(4, tileTypeToStr(this->currentTile));
 }
 
 void GameStateEditor::handleInput() {
@@ -100,26 +100,14 @@ void GameStateEditor::handleInput() {
 				panningAnchor = mouseMoved->position;
 			}
 			else if (actionState == ActionState::SELECTING) {
-				sf::Vector2f pos = this->game->window.mapPixelToCoords(mouseMoved->position, this->gameView);
-				selectionEnd.x = pos.y / (this->city.map.tileSize) + pos.x / (2 * this->city.map.tileSize) - this->city.map.width * 0.5 - 0.5;
-				selectionEnd.y = pos.y / (this->city.map.tileSize) - pos.x / (2 * this->city.map.tileSize) + this->city.map.width * 0.5 + 0.5;
+				selectionEnd = this->city.map.worldToTile(
+					this->game->window.mapPixelToCoords(mouseMoved->position, this->gameView));
+				this->city.selectForPlacing(selectionStart, selectionEnd, this->currentTile);
 
-				this->city.map.clearSelected();
-				if (this->currentTile->tileType == TileType::GRASS) {
-					this->city.map.select(selectionStart, selectionEnd, { this->currentTile->tileType, TileType::WATER });
-				}
-				else {
-					this->city.map.select(selectionStart, selectionEnd,
-						{
-							this->currentTile->tileType,    TileType::FOREST,
-							TileType::WATER,                TileType::ROAD,
-							TileType::RESIDENTIAL,          TileType::COMMERCIAL,
-							TileType::INDUSTRIAL
-						});
-				}
-
-				this->guiSystem.at("selectionCostText").setEntryText(0, "$" + std::to_string(this->currentTile->cost * this->city.map.numSelected));
-				if (this->city.funds <= this->city.map.numSelected * this->currentTile->cost)
+				/* Show the cost next to the mouse, highlighted (red) once it reaches the funds */
+				const int cost = this->city.selectionCost(this->currentTile);
+				this->guiSystem.at("selectionCostText").setEntryText(0, "$" + std::to_string(cost));
+				if (this->city.funds <= cost)
 					this->guiSystem.at("selectionCostText").highlight(0);
 				else
 					this->guiSystem.at("selectionCostText").highlight(-1);
@@ -144,7 +132,7 @@ void GameStateEditor::handleInput() {
 				/* Select a context menu entry */
 				if (this->guiSystem.at("rightClickMenu").visible == true) {
 					const int entry = this->guiSystem.at("rightClickMenu").getEntry((sf::Vector2f)mousePressed->position);
-					if (entry >= 0) this->currentTile = &this->game->tileAtlas.at(menuTiles[entry]);
+					if (entry >= 0) this->currentTile = menuTiles[entry];
 
 					this->guiSystem.at("rightClickMenu").hide();
 				}
@@ -152,9 +140,8 @@ void GameStateEditor::handleInput() {
 					// Select map tile
 					if (this->actionState != ActionState::SELECTING) {
 						this->actionState = ActionState::SELECTING;
-						sf::Vector2f pos = this->game->window.mapPixelToCoords(mousePressed->position, this->gameView);
-						selectionStart.x = pos.y / (this->city.map.tileSize) + pos.x / (2 * this->city.map.tileSize) - this->city.map.width * 0.5 - 0.5;
-						selectionStart.y = pos.y / (this->city.map.tileSize) - pos.x / (2 * this->city.map.tileSize) + this->city.map.width * 0.5 + 0.5;
+						selectionStart = this->city.map.worldToTile(
+							this->game->window.mapPixelToCoords(mousePressed->position, this->gameView));
 					}
 				}
 			}
@@ -186,17 +173,8 @@ void GameStateEditor::handleInput() {
 			}
 			else if (mouseReleased->button == sf::Mouse::Button::Left) {
 				if(this->actionState == ActionState::SELECTING) {
-					/* Replace tiles if enough funds and a tile is selected */
-					if (this->currentTile != nullptr)
-					{
-						const int cost = this->currentTile->cost * this->city.map.numSelected;
-						if (this->city.funds >= cost)
-						{
-							this->city.bulldoze(*this->currentTile);
-							this->city.funds -= this->currentTile->cost * this->city.map.numSelected;
-							this->city.tileChanged();
-						}
-					}
+					/* Place the chosen tile on the selection (does nothing if funds are short) */
+					this->city.placeOnSelection(this->currentTile);
 					this->guiSystem.at("selectionCostText").hide();
 					this->actionState = ActionState::NONE;
 					this->city.map.clearSelected();

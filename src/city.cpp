@@ -27,7 +27,7 @@ static bool cityFilesExist(const std::string& dir, const std::string& cityName) 
 City::City()
     : currentTime(0.0), timePerDay(1.0), gen(std::random_device{}()),
     populationPool(0), employmentPool(0), propCanWork(0.50),
-    birthRate(0.00055), deathRate(0.00023),
+    birthRate(0.00055), deathRate(0.00023), tileAtlas(nullptr),
     population(0), employable(0),
     residentialTax(0.05), commercialTax(0.05), industrialTax(0.05),
     earnings(0), funds(0), day(0)
@@ -40,6 +40,8 @@ City::City(std::string cityName, int tileSize, const TileAtlas& tileAtlas)
 }
 
 void City::load(std::string cityName, const TileAtlas& tileAtlas) {
+    this->tileAtlas = &tileAtlas;
+
     int width = 0;
     int height = 0;
 
@@ -250,6 +252,40 @@ void City::update(float dt) {
     this->earnings = (this->population - this->populationPool) * 15 * this->residentialTax;
     this->earnings += commercialRevenue * this->commercialTax;
     this->earnings += industrialRevenue * this->industrialTax;
+}
+
+/* Placement rules: the tile types a tile of the given type may NOT be placed on.
+ * Flatten (grass) clears anything except water (and grass itself); everything else
+ * can only go on grass. */
+static std::vector<TileType> placementBlacklist(TileType type) {
+    if (type == TileType::GRASS) {
+        return { type, TileType::WATER };
+    }
+    return {
+        type,                   TileType::FOREST,
+        TileType::WATER,        TileType::ROAD,
+        TileType::RESIDENTIAL,  TileType::COMMERCIAL,
+        TileType::INDUSTRIAL
+    };
+}
+
+void City::selectForPlacing(sf::Vector2i start, sf::Vector2i end, TileType type) {
+    this->map.clearSelected();
+    this->map.select(start, end, placementBlacklist(type));
+}
+
+int City::selectionCost(TileType type) const {
+    return this->tileAtlas->at(type).cost * this->map.numSelected;
+}
+
+bool City::placeOnSelection(TileType type) {
+    const int cost = this->selectionCost(type);
+    if (this->funds < cost) return false;
+
+    this->bulldoze(this->tileAtlas->at(type));
+    this->funds -= cost;
+    this->tileChanged();
+    return true;
 }
 
 void City::bulldoze(const Tile & tile) {

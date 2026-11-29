@@ -136,14 +136,25 @@ bool Map::save(const std::string & filename) {
 	return true;
 }
 
+sf::Vector2f Map::tileToWorld(int x, int y) const {
+	return sf::Vector2f(
+		float((x - y) * this->tileSize + this->width * this->tileSize),
+		(x + y) * this->tileSize * 0.5f);
+}
+
+sf::Vector2i Map::worldToTile(sf::Vector2f world) const {
+	// Inverse of tileToWorld(), offset by half a tile so the result is the tile under the
+	// point rather than the nearest corner. Converting to int truncates towards zero.
+	const double x = world.y / this->tileSize + world.x / (2 * this->tileSize) - this->width * 0.5 - 0.5;
+	const double y = world.y / this->tileSize - world.x / (2 * this->tileSize) + this->width * 0.5 + 0.5;
+	return sf::Vector2i(int(x), int(y));
+}
+
 void Map::draw(sf::RenderWindow & window, float dt) {
 	for (int y = 0; y < this->height; ++y) {
 		for (int x = 0; x < this->width; ++x) {
 			/* Set the position of the tile in the 2d world */
-			sf::Vector2f pos;
-			pos.x = float((x - y) * this->tileSize + this->width * this->tileSize);
-			pos.y = (x + y) * this->tileSize * 0.5f;
-			this->tiles[y * this->width + x].sprite.setPosition(pos);
+			this->tiles[y * this->width + x].sprite.setPosition(this->tileToWorld(x, y));
 
 			/* Change the colour if the tile is selected */
 			if (this->selected[y * this->width + x]) {

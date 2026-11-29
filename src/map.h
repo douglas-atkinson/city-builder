@@ -43,6 +43,13 @@ public:
 	// Save map to disk
 	bool save(const std::string& filename);   // returns false (and prints why) on failure
 
+	/* Isometric projection between map tile coordinates and world (gameView) coordinates.
+	 * Tile (x, y) is drawn with its top-left corner at tileToWorld(x, y); the map is a
+	 * diamond with tile (0, 0) at the top. worldToTile() is the inverse: it gives the
+	 * tile under a world position (possibly off the map, so callers clamp). */
+	sf::Vector2f tileToWorld(int x, int y) const;
+	sf::Vector2i worldToTile(sf::Vector2f world) const;
+
 	// Draw the map
 	void draw(sf::RenderWindow& window, float dt);
 

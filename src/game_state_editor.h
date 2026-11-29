@@ -27,8 +27,8 @@ private:
 	sf::Vector2i selectionStart;
 	sf::Vector2i selectionEnd;
 
-	/* The tile chosen for placing (a prototype in game->tileAtlas) */
-	const Tile* currentTile;
+	/* The type of tile chosen for placing */
+	TileType currentTile;
 
 	std::map<std::string, Gui> guiSystem;
 

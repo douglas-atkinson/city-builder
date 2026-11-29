@@ -30,6 +30,9 @@ private:
 	double birthRate;
 	double deathRate;
 
+	/* Prototype tiles, set by load(); placed tiles are copies of these */
+	const TileAtlas* tileAtlas;
+
 	double distributePool(double& pool, Tile& tile, double rate);
 
 public:
@@ -59,6 +62,24 @@ public:
 	bool save(std::string cityName);
 
 	void update(float dt);
+
+	/* --- Placing tiles --- */
+
+	// Select the rectangle of tiles from start to end (map tile coordinates, any order, may be
+	// off the map) for placing a tile of this type. Clears the previous selection first. Tiles
+	// the type can't be placed on are marked invalid and don't count (see placementBlacklist)
+	void selectForPlacing(sf::Vector2i start, sf::Vector2i end, TileType type);
+
+	// Total cost of placing a tile of this type on every valid selected tile
+	int selectionCost(TileType type) const;
+
+	// Place a tile of this type on every valid selected tile, if the city can afford it:
+	// replaces the tiles, takes the cost from funds, and updates roads and regions.
+	// Returns false (and changes nothing) if funds are short. Does not clear the selection
+	bool placeOnSelection(TileType type);
+
+	// Replace every valid selected tile with a copy of tile (people living or working there
+	// go back to the pools). Does not charge anything; placeOnSelection() does
 	void bulldoze(const Tile& tile);
 	void shuffleTiles();
 	void tileChanged();
