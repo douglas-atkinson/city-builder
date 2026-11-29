@@ -15,6 +15,16 @@ static const TileType menuTiles[] = {
 	TileType::COMMERCIAL, TileType::INDUSTRIAL, TileType::ROAD
 };
 
+/* Tile menu entries: one per menuTiles[] tile, labelled with its name and cost, e.g. "Road $100".
+ * Entries are picked by index (see handleInput), so their messages are not used. */
+static std::vector<std::pair<std::string, std::string>> tileMenuEntries(TileAtlas& tileAtlas) {
+	std::vector<std::pair<std::string, std::string>> entries;
+	for (const TileType type : menuTiles) {
+		entries.emplace_back(tileTypeToStr(type) + " $" + tileAtlas.at(type).getCost(), "");
+	}
+	return entries;
+}
+
 GameStateEditor::GameStateEditor(Game * game)
 	: GameState(game),
 	  actionState(ActionState::NONE),
@@ -28,31 +38,23 @@ GameStateEditor::GameStateEditor(Game * game)
 	  zoomLevel(1.0f),
 	  selectionStart({0, 0}),
 	  selectionEnd({ 0, 0 }),
-	  currentTile(TileType::GRASS) {
+	  currentTile(TileType::GRASS),
+	  rightClickMenu(sf::Vector2f(196, 16), 2, false, game->stylesheets.at("button"),
+		  tileMenuEntries(game->tileAtlas)),
+	  selectionCostText(sf::Vector2f(196, 16), 0, false, game->stylesheets.at("text"),
+		  { std::make_pair("", "") }),
+	  /* 5 entries side by side, each a fifth of the window wide */
+	  infoBar(sf::Vector2f(float(game->window.getSize().x / 5), 16), 2, true, game->stylesheets.at("button"),
+		  { std::make_pair("time", "time"),
+		    std::make_pair("funds", "funds"),
+		    std::make_pair("population", "population"),
+		    std::make_pair("employment", "employment"),
+		    std::make_pair("current tile", "tile") }) {
 
 	this->city.shuffleTiles();
 
-	/* Create gui elements */
-	/* Tile menu: one entry per menuTiles[] tile, labelled with its name and cost, e.g. "Road $100".
-	 * Entries are picked by index (see handleInput), so their messages are not used. */
-	std::vector<std::pair<std::string, std::string>> tileMenuEntries;
-	for (const TileType type : menuTiles) {
-		tileMenuEntries.emplace_back(tileTypeToStr(type) + " $" + this->game->tileAtlas.at(type).getCost(), "");
-	}
-	this->guiSystem.emplace("rightClickMenu", Gui(sf::Vector2f(196, 16), 2, false, this->game->stylesheets.at("button"),
-		tileMenuEntries));
-
-	this->guiSystem.emplace("selectionCostText", Gui(sf::Vector2f(196, 16), 0, false, this->game->stylesheets.at("text"),
-		{ std::make_pair("", "") }));
-
-	this->guiSystem.emplace("infoBar", Gui(sf::Vector2f(this->game->window.getSize().x / 5, 16), 2, true, this->game->stylesheets.at("button"),
-		{ std::make_pair("time", "time"),
-		std::make_pair("funds", "funds"),
-		std::make_pair("population", "population"),
-		std::make_pair("employment", "employment"),
-		std::make_pair("current tile", "tile") }));
-	this->guiSystem.at("infoBar").setPosition(sf::Vector2f(0, this->game->window.getSize().y - 16));
-	this->guiSystem.at("infoBar").show();
+	this->infoBar.setPosition(sf::Vector2f(0, float(this->game->window.getSize().y - 16)));
+	this->infoBar.show();
 }
 
 void GameStateEditor::alignGameViewToPixels() {
@@ -78,18 +80,21 @@ void GameStateEditor::draw(const float dt) {
 	this->mapRenderer.draw(this->game->window, this->city.map, dt);
 
 	this->game->window.setView(this->guiView);
-	for (const auto& gui : this->guiSystem) this->game->window.draw(gui.second);
+	/* Later ones are drawn on top: the menu and cost text can cover the info bar */
+	this->game->window.draw(this->infoBar);
+	this->game->window.draw(this->rightClickMenu);
+	this->game->window.draw(this->selectionCostText);
 }
 
 void GameStateEditor::update(const float dt) {
 	this->city.update(dt);
 
 	/* Update the info bar at the bottom of the screen */
-	this->guiSystem.at("infoBar").setEntryText(0, "Day: " + std::to_string(this->city.day));
-	this->guiSystem.at("infoBar").setEntryText(1, "$" + std::to_string(long(this->city.funds)));
-	this->guiSystem.at("infoBar").setEntryText(2, std::to_string(long(this->city.population)) + " (" + std::to_string(long(this->city.getHomeless())) + ")");
-	this->guiSystem.at("infoBar").setEntryText(3, std::to_string(long(this->city.employable)) + " (" + std::to_string(long(this->city.getUnemployed())) + ")");
-	this->guiSystem.at("infoBar").setEntryText(4, tileTypeToStr(this->currentTile));
+	this->infoBar.setEntryText(0, "Day: " + std::to_string(this->city.day));
+	this->infoBar.setEntryText(1, "$" + std::to_string(long(this->city.funds)));
+	this->infoBar.setEntryText(2, std::to_string(long(this->city.population)) + " (" + std::to_string(long(this->city.getHomeless())) + ")");
+	this->infoBar.setEntryText(3, std::to_string(long(this->city.employable)) + " (" + std::to_string(long(this->city.getUnemployed())) + ")");
+	this->infoBar.setEntryText(4, tileTypeToStr(this->currentTile));
 }
 
 void GameStateEditor::handleInput() {
@@ -107,22 +112,22 @@ void GameStateEditor::handleInput() {
 
 				/* Show the cost next to the mouse, highlighted (red) once it reaches the funds */
 				const int cost = this->city.selectionCost(this->currentTile);
-				this->guiSystem.at("selectionCostText").setEntryText(0, "$" + std::to_string(cost));
+				this->selectionCostText.setEntryText(0, "$" + std::to_string(cost));
 				if (this->city.funds <= cost)
-					this->guiSystem.at("selectionCostText").highlight(0);
+					this->selectionCostText.highlight(0);
 				else
-					this->guiSystem.at("selectionCostText").highlight(-1);
-				this->guiSystem.at("selectionCostText").setPosition((sf::Vector2f)mouseMoved->position + sf::Vector2f(16, -16));
-				this->guiSystem.at("selectionCostText").show();
+					this->selectionCostText.highlight(-1);
+				this->selectionCostText.setPosition((sf::Vector2f)mouseMoved->position + sf::Vector2f(16, -16));
+				this->selectionCostText.show();
 			}
 			/* Highlight entries of the right click context menu */
-			this->guiSystem.at("rightClickMenu").highlight(this->guiSystem.at("rightClickMenu").getEntry((sf::Vector2f)mouseMoved->position));
+			this->rightClickMenu.highlight(this->rightClickMenu.getEntry((sf::Vector2f)mouseMoved->position));
 		}
 		else if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
 			/* start panning */
 			if (mousePressed->button == sf::Mouse::Button::Middle) {
-				this->guiSystem.at("rightClickMenu").hide();
-				this->guiSystem.at("selectionCostText").hide();
+				this->rightClickMenu.hide();
+				this->selectionCostText.hide();
 
 				if (this->actionState != ActionState::PANNING) {
 					this->actionState = ActionState::PANNING;
@@ -131,11 +136,11 @@ void GameStateEditor::handleInput() {
 			}
 			else if (mousePressed->button == sf::Mouse::Button::Left) {
 				/* Select a context menu entry */
-				if (this->guiSystem.at("rightClickMenu").visible == true) {
-					const int entry = this->guiSystem.at("rightClickMenu").getEntry((sf::Vector2f)mousePressed->position);
+				if (this->rightClickMenu.visible == true) {
+					const int entry = this->rightClickMenu.getEntry((sf::Vector2f)mousePressed->position);
 					if (entry >= 0) this->currentTile = menuTiles[entry];
 
-					this->guiSystem.at("rightClickMenu").hide();
+					this->rightClickMenu.hide();
 				}
 				else {
 					// Select map tile
@@ -156,14 +161,14 @@ void GameStateEditor::handleInput() {
 					/* Open the tile select menu */
 					sf::Vector2f pos = (sf::Vector2f)mousePressed->position;
 
-					if (pos.x > this->game->window.getSize().x - this->guiSystem.at("rightClickMenu").getSize().x) {
-						pos -= sf::Vector2f(this->guiSystem.at("rightClickMenu").getSize().x, 0);
+					if (pos.x > this->game->window.getSize().x - this->rightClickMenu.getSize().x) {
+						pos -= sf::Vector2f(this->rightClickMenu.getSize().x, 0);
 					}
-					if (pos.y > this->game->window.getSize().y - this->guiSystem.at("rightClickMenu").getSize().y) {
-						pos -= sf::Vector2f(0, this->guiSystem.at("rightClickMenu").getSize().y);
+					if (pos.y > this->game->window.getSize().y - this->rightClickMenu.getSize().y) {
+						pos -= sf::Vector2f(0, this->rightClickMenu.getSize().y);
 					}
-					this->guiSystem.at("rightClickMenu").setPosition(pos);
-					this->guiSystem.at("rightClickMenu").show();
+					this->rightClickMenu.setPosition(pos);
+					this->rightClickMenu.show();
 				}
 			}
 		}
@@ -176,7 +181,7 @@ void GameStateEditor::handleInput() {
 				if(this->actionState == ActionState::SELECTING) {
 					/* Place the chosen tile on the selection (does nothing if funds are short) */
 					this->city.placeOnSelection(this->currentTile);
-					this->guiSystem.at("selectionCostText").hide();
+					this->selectionCostText.hide();
 					this->actionState = ActionState::NONE;
 					this->city.map.clearSelected();
 				}
@@ -209,10 +214,9 @@ void GameStateEditor::handleInput() {
 				});
 			}
 			/* Keep the info bar along the bottom of the window, full width */
-			Gui& infoBar = this->guiSystem.at("infoBar");
-			infoBar.setDimensions(sf::Vector2f(resized->size.x / 5.0f, 16));
-			infoBar.setPosition(sf::Vector2f(0, float(resized->size.y) - 16));
-			infoBar.show();
+			this->infoBar.setDimensions(sf::Vector2f(resized->size.x / 5.0f, 16));
+			this->infoBar.setPosition(sf::Vector2f(0, float(resized->size.y) - 16));
+			this->infoBar.show();
 		}
 		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
 			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();

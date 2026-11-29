@@ -6,13 +6,13 @@
 
 GameStateStart::GameStateStart(Game * game)
 	: GameState(game),
-	  view(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize())) {
-	this->guiSystem.emplace("menu", Gui(sf::Vector2f(192, 32), 4, false, game->stylesheets.at("button"),
-		{ std::make_pair("Load Game", "load_game") }));
+	  view(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize())),
+	  menu(sf::Vector2f(192, 32), 4, false, game->stylesheets.at("button"),
+		  { std::make_pair("Load Game", "load_game") }) {
 
-	this->guiSystem.at("menu").setPosition(sf::Vector2f(this->game->window.getSize()) * 0.5f);
-	this->guiSystem.at("menu").setOrigin({ 96, 32 * 1 / 2 });
-	this->guiSystem.at("menu").show();
+	this->menu.setPosition(sf::Vector2f(this->game->window.getSize()) * 0.5f);
+	this->menu.setOrigin({ 96, 32 * 1 / 2 });
+	this->menu.show();
 }
 
 void GameStateStart::draw(const float dt) {
@@ -20,7 +20,7 @@ void GameStateStart::draw(const float dt) {
 	this->game->window.clear(sf::Color::Black);
 	this->game->window.draw(this->game->background);
 
-	for (const auto& gui : this->guiSystem) this->game->window.draw(gui.second);
+	this->game->window.draw(this->menu);
 }
 
 void GameStateStart::update(const float dt) {}
@@ -44,20 +44,20 @@ void GameStateStart::handleInput() {
 				});
 			}
 			/* Keep the menu centred; show() re-positions the entries */
-			this->guiSystem.at("menu").setPosition(sf::Vector2f(resized->size) * 0.5f);
-			this->guiSystem.at("menu").show();
+			this->menu.setPosition(sf::Vector2f(resized->size) * 0.5f);
+			this->menu.show();
 		}
 		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
 			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();
 			else if (key->code == sf::Keyboard::Key::Space) this->loadgame();
 		}
 		else if (const auto* mouseMoved = event->getIf<sf::Event::MouseMoved>()) {
-			this->guiSystem.at("menu").highlight(this->guiSystem.at("menu").getEntry((sf::Vector2f)mouseMoved->position));
+			this->menu.highlight(this->menu.getEntry((sf::Vector2f)mouseMoved->position));
 		}
 		else if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
 			/* click a menu entry */
 			if (mousePressed->button == sf::Mouse::Button::Left) {
-				std::string msg = this->guiSystem.at("menu").activate((sf::Vector2f)mousePressed->position);
+				std::string msg = this->menu.activate((sf::Vector2f)mousePressed->position);
 				if (msg == "load_game") {
 					this->loadgame();
 				}

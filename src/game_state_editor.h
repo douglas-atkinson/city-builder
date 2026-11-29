@@ -2,8 +2,6 @@
 #define GAME_STATE_EDITOR_H
 
 #include <SFML/Graphics.hpp>
-#include <string>
-#include <map>
 
 #include "game_state.h"
 #include "map.h"
@@ -32,7 +30,10 @@ private:
 	/* The type of tile chosen for placing */
 	TileType currentTile;
 
-	std::map<std::string, Gui> guiSystem;
+	/* GUI, drawn in guiView (window pixels) */
+	Gui rightClickMenu;       // tile menu: opened with a right click, picks currentTile
+	Gui selectionCostText;    // cost of the selection, shown next to the mouse while dragging
+	Gui infoBar;              // day, funds, population, employment, current tile; along the bottom
 
 	/* Snap gameView's top-left edge to whole screen pixels (avoids dotted seams between tiles) */
 	void alignGameViewToPixels();
