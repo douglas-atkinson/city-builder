@@ -3,6 +3,7 @@
 #include <map>
 #include <vector>
 #include <fstream>
+#include <iostream>
 
 #include "map.h"
 #include "tile.h"
@@ -31,8 +32,18 @@ void Map::depthfirstsearch(std::vector<TileType>& whitelist, sf::Vector2i pos,
 
 void Map::load(const std::string& filename, unsigned int width, unsigned int height, 
 	std::map<std::string, Tile>& tileAtlas) {
+	/* Start from an empty map, so a failed load (or loading twice) never leaves stale tiles */
+	this->tiles.clear();
+	this->resources.clear();
+	this->width = 0;
+	this->height = 0;
+
 	std::ifstream inputFile;
 	inputFile.open(filename, std::ios::in | std::ios::binary);
+	if (!inputFile) {
+		std::cerr << "Failed to open map file \"" << filename << "\"\n";
+		return;   // leave the map empty (0 x 0), so draw() has nothing to draw
+	}
 
 	this->width = width;
 	this->height = height;
@@ -40,7 +51,7 @@ void Map::load(const std::string& filename, unsigned int width, unsigned int hei
 	for (int pos = 0; pos < this->width * this->height; ++pos) {
 		this->resources.push_back(255);
 
-		TileType tileType;
+		TileType tileType = TileType::VOID;   // stays VOID (grass) if the read fails
 		inputFile.read((char*)&tileType, sizeof(int));
 		switch (tileType) {
 		default:
@@ -74,19 +85,28 @@ void Map::load(const std::string& filename, unsigned int width, unsigned int hei
 		inputFile.read((char*)&tile.storedGoods, sizeof(float));
 	}
 
+	if (!inputFile) {
+		std::cerr << "Map file \"" << filename << "\" is shorter than " << width << " x " << height
+			<< " tiles; missing tiles were filled with grass\n";
+	}
+
 	inputFile.close();
 }
 
 void Map::save(const std::string & filename) {
 	std::ofstream outputFile;
 	outputFile.open(filename, std::ios::out | std::ios::binary);
+	if (!outputFile) {
+		std::cerr << "Failed to open map file \"" << filename << "\" for writing\n";
+		return;
+	}
 
-	for (auto tile : this->tiles) {
-		outputFile.write((char*)&tile.tileType, sizeof(int));
-		outputFile.write((char*)&tile.tileVariant, sizeof(int));
-		outputFile.write((char*)&tile.regions, sizeof(int) * 3);
-		outputFile.write((char*)&tile.population, sizeof(double));
-		outputFile.write((char*)&tile.storedGoods, sizeof(float));
+	for (const auto& tile : this->tiles) {
+		outputFile.write((const char*)&tile.tileType, sizeof(int));
+		outputFile.write((const char*)&tile.tileVariant, sizeof(int));
+		outputFile.write((const char*)&tile.regions, sizeof(int) * 1);   // regions has 1 entry; must match load()
+		outputFile.write((const char*)&tile.population, sizeof(double));
+		outputFile.write((const char*)&tile.storedGoods, sizeof(float));
 	}
 
 	outputFile.close();
@@ -191,9 +211,13 @@ void Map::updateDirection(TileType tileType) {
 	}
 }
 
-Map::Map() : tileSize(8), width(0), height(0), numRegions{ 1 } {}
+Map::Map()
+	: width(0), height(0), tileSize(8), numSelected(0), numRegions{ 1 }
+{}
 
-Map::Map(const std::string & filename, unsigned int width, unsigned int height, 
-	std::map<std::string, Tile>&tileAtlas) : tileSize(8), width(width), height(height) {
+Map::Map(const std::string & filename, unsigned int width, unsigned int height,
+	std::map<std::string, Tile>&tileAtlas)
+	: Map()   // initialize every member first; load() then sets width, height and tiles
+{
 	load(filename, width, height, tileAtlas);
 }
