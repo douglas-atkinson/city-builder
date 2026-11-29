@@ -2,9 +2,10 @@
 
 A simple city-building simulation game written in C++20 using [SFML 3](https://www.sfml-dev.org/).
 
-The project is in an early stage. The core game loop, a state stack, a start screen, and an
-editor that loads a 64 × 64 isometric map and lets you pan and zoom around it are in place;
-tile editing and city simulation are still to come.
+The project is in an early stage. The core game loop, a state stack, a simple GUI (menu)
+system, a start screen with a **Load Game** button, and an editor that loads a 64 × 64
+isometric map and lets you pan, zoom, and select tiles are in place; placing tiles and city
+simulation are still to come.
 
 ## Requirements
 
@@ -45,7 +46,7 @@ Studio generator it is `build/bin/<Config>/`).
 
 ## Running
 
-The game loads its images, font, and map from a `media/` folder relative to the working directory.
+The game loads its images, font (`media/font.ttf`, used by the GUI), and map from a `media/` folder relative to the working directory.
 The build copies `media/` next to the executable automatically after every build, so run the
 game from the folder that contains `CityBuilder.exe`:
 
@@ -54,7 +55,8 @@ cd build/bin
 ./CityBuilder
 ```
 
-The game opens on the start screen. Press `Space` to open the editor and see the map.
+The game opens on the start screen. Click **Load Game** (or press `Space`) to open the editor
+and see the map.
 
 ### Controls
 
@@ -62,6 +64,8 @@ The game opens on the start screen. Press `Space` to open the editor and see the
 
 | Input | Action |
 |-------|--------|
+| Mouse over **Load Game** | Highlights the button |
+| Left click **Load Game** | Open the editor (map view) |
 | `Space` | Open the editor (map view) |
 | `Esc` | Quit |
 
@@ -69,17 +73,39 @@ The game opens on the start screen. Press `Space` to open the editor and see the
 
 | Input | Action |
 |-------|--------|
+| Left mouse button + drag | Select a rectangle of tiles (selected tiles are shaded grey) |
+| Release left button / right click | Clear the selection |
 | Middle mouse button + drag | Pan the map |
 | Mouse wheel up | Zoom in (×2) |
 | Mouse wheel down | Zoom out (×2) |
 | `Esc` | Quit |
+
+Selecting does not change the map yet; it is the first step towards placing tiles. Water,
+and any tile of the type currently chosen for placing (grass for now), are marked invalid
+for placement but are shaded the same way.
 
 **Anywhere**
 
 | Input | Action |
 |-------|--------|
 | Window close button | Quit |
-| Resize window | Background scales to fill the window; in the editor the map keeps its position and zoom |
+| Resize window | Background scales to fill the window; the start menu stays centred; in the editor the map keeps its position and zoom |
+
+## The GUI
+
+`gui.h` / `gui.cpp` provide a small menu system:
+
+- `GuiStyle` – colours (body, border, text, plus highlighted versions), border size, and font.
+  `Game::loadStyleSheets()` creates two styles, `"button"` and `"text"`, using the font that
+  `Game::loadFonts()` loads from `media/font.ttf` as `"main_font"`.
+- `GuiEntry` – one menu entry: a rectangle, its text, and the message it returns when clicked.
+- `Gui` – a list of entries laid out vertically or horizontally. It is drawable and
+  transformable: set its position and origin, call `show()` to lay the entries out, then use
+  `getEntry(mousePos)` (returns -1 when not over an entry), `highlight(entry)`, and
+  `activate(mousePos)` (returns the entry's message, or `"null"`).
+
+The start screen keeps its menus in a `std::map<std::string, Gui>`; it currently has one,
+`"menu"`, with a single **Load Game** entry whose message is `"load_game"`.
 
 ## The map
 
@@ -128,9 +154,10 @@ city-builder/
     ├── main.cpp                Entry point – creates Game and pushes the start state
     ├── game.h / game.cpp       Window, textures, tile atlas, state stack, main loop
     ├── game_state.h / .cpp     Abstract base class for game states
-    ├── game_state_start.*      Start screen state
-    ├── game_state_editor.*     Editor state: shows the map, pan and zoom
-    ├── map.*                   Map: load/save, isometric drawing, connected regions, road directions
+    ├── game_state_start.*      Start screen state with the Load Game menu
+    ├── game_state_editor.*     Editor state: shows the map, pan, zoom, tile selection
+    ├── gui.*                   GUI system: styles, menu entries, menus
+    ├── map.*                   Map: load/save, isometric drawing, selection, connected regions, road directions
     ├── texture_manager.*       Loads textures once and hands out references by name
     ├── animation_handler.*     Sprite-sheet animation (frame selection over time)
     └── tile.*                  Map tile: type, sprite/animation, population, production
@@ -139,14 +166,19 @@ city-builder/
 ### How it fits together
 
 - `Game` owns the `sf::RenderWindow`, the `TextureManager`, the shared background sprite, the
-  tile atlas (one prototype `Tile` per tile type), and a stack of `GameState` pointers.
+  tile atlas (one prototype `Tile` per tile type), the fonts and GUI style sheets, and a
+  stack of `GameState` pointers.
   `gameLoop()` runs the top state's `handleInput()`, `update(dt)`, and `draw(dt)` every
   frame (capped at 60 FPS).
 - Each state handles its own window events and owns its own `sf::View`s.
-- Pressing `Space` on the start screen pushes a `GameStateEditor` on top of the stack.
+- Clicking **Load Game** (or pressing `Space`) on the start screen pushes a
+  `GameStateEditor` on top of the stack.
 - The editor owns a `Map`, which copies tiles from the atlas as it reads the map file. It
   draws the background in `guiView` (fixed to the window) and the map in `gameView` (the
   camera that pans and zooms).
+- When you drag with the left button, the editor converts the mouse position from screen to
+  map tile coordinates and calls `Map::select()`. That function marks each tile in
+  `Map::selected` as selected or invalid, and `Map::draw()` shades those tiles.
 
 ## Project history
 
@@ -158,8 +190,8 @@ texture. A few existing bugs were also fixed so the game builds and runs.
 
 ## Roadmap
 
-- Tile editing in the editor: select tiles and place grass, forest, water, roads, and zones
+- Tile editing in the editor: place grass, forest, roads, and zones on the selected tiles
 - Save the map from the editor (`Map::save()` already exists)
-- GUI in `guiView` (tile picker, money, population) using `media/font.ttf`
+- Editor HUD in `guiView` (tile picker, money, population) built on the GUI system
 - City simulation (population, zones, economy)
 - Code clean-up (ownership of states, resource management)
