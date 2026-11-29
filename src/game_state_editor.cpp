@@ -1,28 +1,31 @@
 #include <SFML/Graphics.hpp>
+#include <cmath>
 
 #include "game_state.h"
 #include "game_state_editor.h"
 
 GameStateEditor::GameStateEditor(Game * game)
 	: GameState(game),
-	  gameView(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize())),
-	  guiView(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize()))
-{
-	sf::Vector2f pos = sf::Vector2f(this->game->window.getSize());
-	pos *= 0.5f;
-	this->guiView.setCenter(pos);
-	this->gameView.setCenter(pos);
+	  actionState(ActionState::NONE),
+	  map("media/city_map.dat", 64, 64, game->tileAtlas),
+	  /* Camera centred on the map (map is declared before gameView, so it is already loaded) */
+	  gameView(sf::Vector2f(float(map.width), map.height * 0.5f) * float(map.tileSize),
+	           sf::Vector2f(game->window.getSize())),
+	  guiView(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize())),
+	  panningAnchor(0, 0),
+	  zoomLevel(1.0f)
+{}
 
-	map = Map("media/city_map.dat", 64, 64, game->tileAtlas);
-
-	this->zoomLevel = 1.0f;
-
-	/* Center the camera on the map */
-	sf::Vector2f center(this->map.width, this->map.height * 0.5);
-	center *= float(this->map.tileSize);
-	gameView.setCenter(center);
-
-	this->actionState = ActionState::NONE;
+void GameStateEditor::alignGameViewToPixels() {
+	// If the view's top-left edge falls between screen pixels (e.g. after resizing to an
+	// odd width or height), tile textures are sampled half a texel off and dotted seams
+	// appear between tiles. One screen pixel is zoomLevel world units, so round the
+	// top-left edge to a multiple of that.
+	const sf::Vector2f halfSize = this->gameView.getSize() * 0.5f;
+	sf::Vector2f topLeft = this->gameView.getCenter() - halfSize;
+	topLeft.x = std::round(topLeft.x / this->zoomLevel) * this->zoomLevel;
+	topLeft.y = std::round(topLeft.y / this->zoomLevel) * this->zoomLevel;
+	this->gameView.setCenter(topLeft + halfSize);
 }
 
 void GameStateEditor::draw(const float dt) {
@@ -31,6 +34,7 @@ void GameStateEditor::draw(const float dt) {
 	this->game->window.setView(this->guiView);
 	this->game->window.draw(this->game->background);
 
+	this->alignGameViewToPixels();   // covers every way the view changes: resize, pan, zoom
 	this->game->window.setView(this->gameView);
 	this->map.draw(this->game->window, dt);
 }

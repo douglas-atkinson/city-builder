@@ -10,13 +10,17 @@ enum class ActionState {NONE, PANNING};
 class GameStateEditor : public GameState {
 private:
 	ActionState actionState;
+
+	Map map;            // declared before gameView: gameView is centred on the map
+
 	sf::View gameView;
 	sf::View guiView;
 
-	Map map;
-
 	sf::Vector2i panningAnchor;
 	float zoomLevel;
+
+	/* Snap gameView's top-left edge to whole screen pixels (avoids dotted seams between tiles) */
+	void alignGameViewToPixels();
 
 public:
 	void draw(const float dt) override;
