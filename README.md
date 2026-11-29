@@ -54,13 +54,21 @@ Studio generator it is `build/bin/<Config>/`).
 
 The game loads everything it needs from a `media/` folder relative to the working directory:
 images, the GUI font (`media/font.ttf`), and the city (`media/city_cfg.dat` and
-`media/city_map.dat`). The build copies `media/` next to the executable automatically after
-every build, so run the game from the folder that contains `CityBuilder.exe`:
+`media/city_map.dat`). Every build copies `media/` next to the executable, so run the game
+from the folder that contains `CityBuilder.exe`:
 
 ```sh
 cd build/bin
 ./CityBuilder
 ```
+
+The copy is done by a separate `CopyMedia` build target, which `CityBuilder` depends on. It
+uses `cmake -E copy_directory_if_different`:
+
+- It runs on every build, even when no code changed. If you only edit files in `media/`
+  (for example `city_cfg.dat`), a normal build is enough to bring them across.
+- Only new or changed files are copied.
+- Files in the destination that you deleted from `media/` are not removed.
 
 The game opens on the start screen. Click **Load Game** (or press `Space`) to open the editor
 with the city loaded.
@@ -222,9 +230,9 @@ The file is raw binary with no header: width × height tile records, row by row,
 ### Saving
 
 `City::save()` writes both files (`Map::save()` writes the map), but it is not yet hooked up
-to any control. It writes them to the `media/` folder next to the executable. The build copies
-`media/` over that folder every time, so a rebuild would replace a saved city with the
-original files.
+to any control. It writes them to the `media/` folder next to the executable. Every build
+copies `media/` into that folder and replaces any file that differs from the source, so a
+saved city would be replaced with the original files on the next build.
 
 ## The GUI
 
@@ -255,7 +263,7 @@ Each state keeps its menus in a `std::map<std::string, Gui>`:
 
 ```
 city-builder/
-├── CMakeLists.txt          Build script (fetches SFML, copies media/ after build)
+├── CMakeLists.txt          Build script (fetches SFML, CopyMedia target copies media/ every build)
 ├── CMakeSettings.json      Visual Studio CMake configuration
 ├── media/                  Textures, font, and the city (city_cfg.dat, city_map.dat)
 └── src/
