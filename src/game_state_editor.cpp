@@ -1,14 +1,18 @@
 #include <SFML/Graphics.hpp>
 #include <cmath>
+#include <string>
 
 #include "game_state.h"
 #include "game_state_editor.h"
 #include "map.h"
 
+/* The city the editor loads and saves: saves/city_*.dat if saved, otherwise media/city_*.dat */
+static const std::string cityName = "city";
+
 GameStateEditor::GameStateEditor(Game * game)
 	: GameState(game),
 	  actionState(ActionState::NONE),
-	  city("city", this->game->tileSize, this->game->tileAtlas),
+	  city(cityName, this->game->tileSize, this->game->tileAtlas),
 	  /* Camera centred on the map (city is declared before gameView, so its map is already loaded) */
 	  gameView(sf::Vector2f(float(city.map.width), city.map.height * 0.5f) * float(city.map.tileSize),
 	           sf::Vector2f(game->window.getSize())),
@@ -228,6 +232,10 @@ void GameStateEditor::handleInput() {
 		}
 		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
 			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();
+			else if (key->code == sf::Keyboard::Key::S && key->control) {
+				/* Ctrl+S: save the city to saves/ (City::save prints the result) */
+				this->city.save(cityName);
+			}
 		}
 	}
 }

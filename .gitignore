@@ -7,3 +7,5 @@ CMakeUserPresets.json
 /.vs/
 /.idea/
 /.vscode/
+# Saved cities (if the game is ever run from the project folder)
+/saves/

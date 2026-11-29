@@ -7,9 +7,22 @@
 #include <sstream>
 #include <numeric>
 #include <random>
+#include <iomanip>
+#include <filesystem>
 
 #include "city.h"
 #include "tile.h"
+
+/* The supplied (starting) cities live in media/, which the build copies next to the exe on
+ * every build. Saved cities go to saves/ instead, which the build never touches. */
+static const std::string mediaDir = "media/";
+static const std::string savesDir = "saves/";
+
+/* True if both files of a city exist in the folder */
+static bool cityFilesExist(const std::string& dir, const std::string& cityName) {
+    return std::filesystem::exists(dir + cityName + "_cfg.dat")
+        && std::filesystem::exists(dir + cityName + "_map.dat");
+}
 
 City::City()
     : currentTime(0.0), timePerDay(1.0), gen(std::random_device{}()),
@@ -30,9 +43,13 @@ void City::load(std::string cityName, std::map<std::string, Tile>&tileAtlas) {
     int width = 0;
     int height = 0;
 
-    std::ifstream inputFile("media/" + cityName + "_cfg.dat", std::ios::in);
+    /* Load the saved city if there is one, otherwise the supplied one */
+    const std::string dir = cityFilesExist(savesDir, cityName) ? savesDir : mediaDir;
+    std::cout << "Loading city \"" << cityName << "\" from " << dir << "\n";
+
+    std::ifstream inputFile(dir + cityName + "_cfg.dat", std::ios::in);
     if (!inputFile) {
-        std::cerr << "Failed to open city file \"media/" << cityName << "_cfg.dat\"; the map will be empty\n";
+        std::cerr << "Failed to open city file \"" << dir << cityName << "_cfg.dat\"; the map will be empty\n";
     }
 
     std::string line;
@@ -66,12 +83,33 @@ void City::load(std::string cityName, std::map<std::string, Tile>&tileAtlas) {
 
     inputFile.close();
 
-    this->map.load("media/" + cityName + "_map.dat", width, height, tileAtlas);
+    this->map.load(dir + cityName + "_map.dat", width, height, tileAtlas);
     tileChanged();
 }
 
-void City::save(std::string cityName) {
-    std::ofstream outputFile("media/" + cityName + "_cfg.dat", std::ios::out);
+bool City::save(std::string cityName) {
+    /* Never overwrite the city files with an empty map (e.g. after a failed load) */
+    if (this->map.tiles.empty()) {
+        std::cerr << "Not saving city \"" << cityName << "\": the map is empty\n";
+        return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::create_directories(savesDir, ec);
+    if (ec) {
+        std::cerr << "Failed to create folder \"" << savesDir << "\": " << ec.message() << "\n";
+        return false;
+    }
+
+    const std::string cfgFile = savesDir + cityName + "_cfg.dat";
+    const std::string mapFile = savesDir + cityName + "_map.dat";
+
+    std::ofstream outputFile(cfgFile, std::ios::out);
+    if (!outputFile) {
+        std::cerr << "Failed to open city file \"" << cfgFile << "\" for writing\n";
+        return false;
+    }
+    outputFile << std::setprecision(10);   // the default (6 digits) would round funds and populations
 
     outputFile << "width=" << this->map.width << std::endl;
     outputFile << "height=" << this->map.height << std::endl;
@@ -89,8 +127,15 @@ void City::save(std::string cityName) {
     outputFile << "earnings=" << this->earnings << std::endl;
 
     outputFile.close();
+    if (!outputFile) {
+        std::cerr << "Failed to write city file \"" << cfgFile << "\"\n";
+        return false;
+    }
 
-    this->map.save("media/" + cityName + "_map.dat");
+    if (!this->map.save(mapFile)) return false;
+
+    std::cout << "Saved city to " << cfgFile << " and " << mapFile << std::endl;
+    return true;
 }
 
 void City::update(float dt) {

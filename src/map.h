@@ -41,7 +41,7 @@ public:
 		std::map<std::string, Tile>& tileAtlas);
 
 	// Save map to disk
-	void save(const std::string& filename);
+	bool save(const std::string& filename);   // returns false (and prints why) on failure
 
 	// Draw the map
 	void draw(sf::RenderWindow& window, float dt);

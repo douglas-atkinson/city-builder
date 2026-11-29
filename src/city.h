@@ -52,8 +52,11 @@ public:
 
 	City(std::string cityName, int tileSize, std::map<std::string, Tile>& tileAtlas);
 
+	// Load saves/<cityName>_cfg.dat and _map.dat if both exist, otherwise the supplied city in media/
 	void load(std::string cityName, std::map<std::string, Tile>& tileAtlas);
-	void save(std::string cityName);
+
+	// Write saves/<cityName>_cfg.dat and _map.dat (creating saves/); returns false (and prints why) on failure
+	bool save(std::string cityName);
 
 	void update(float dt);
 	void bulldoze(const Tile& tile);

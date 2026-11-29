@@ -136,12 +136,12 @@ void Map::load(const std::string& filename, unsigned int width, unsigned int hei
 	inputFile.close();
 }
 
-void Map::save(const std::string & filename) {
+bool Map::save(const std::string & filename) {
 	std::ofstream outputFile;
 	outputFile.open(filename, std::ios::out | std::ios::binary);
 	if (!outputFile) {
 		std::cerr << "Failed to open map file \"" << filename << "\" for writing\n";
-		return;
+		return false;
 	}
 
 	for (const auto& tile : this->tiles) {
@@ -153,6 +153,11 @@ void Map::save(const std::string & filename) {
 	}
 
 	outputFile.close();
+	if (!outputFile) {
+		std::cerr << "Failed to write map file \"" << filename << "\"\n";
+		return false;
+	}
+	return true;
 }
 
 void Map::draw(sf::RenderWindow & window, float dt) {
