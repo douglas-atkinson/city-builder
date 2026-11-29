@@ -13,7 +13,10 @@ GameStateEditor::GameStateEditor(Game * game)
 	           sf::Vector2f(game->window.getSize())),
 	  guiView(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize())),
 	  panningAnchor(0, 0),
-	  zoomLevel(1.0f)
+	  zoomLevel(1.0f),
+	  selectionStart({0, 0}),
+	  selectionEnd({ 0, 0 }),
+	  currentTile(&game->tileAtlas.at("grass"))
 {}
 
 void GameStateEditor::alignGameViewToPixels() {
@@ -49,6 +52,25 @@ void GameStateEditor::handleInput() {
 				gameView.move(-1.0f * pos * this->zoomLevel);
 				panningAnchor = mouseMoved->position;
 			}
+			else if (actionState == ActionState::SELECTING) {
+				sf::Vector2f pos = this->game->window.mapPixelToCoords(mouseMoved->position, this->gameView);
+				selectionEnd.x = pos.y / (this->map.tileSize) + pos.x / (2 * this->map.tileSize) - this->map.width * 0.5 - 0.5;
+				selectionEnd.y = pos.y / (this->map.tileSize) - pos.x / (2 * this->map.tileSize) + this->map.width * 0.5 + 0.5;
+
+				this->map.clearSelected();
+				if (this->currentTile->tileType == TileType::GRASS) {
+					this->map.select(selectionStart, selectionEnd, { this->currentTile->tileType, TileType::WATER });
+				}
+				else {
+					this->map.select(selectionStart, selectionEnd,
+						{
+							this->currentTile->tileType,    TileType::FOREST,
+							TileType::WATER,                TileType::ROAD,
+							TileType::RESIDENTIAL,          TileType::COMMERCIAL,
+							TileType::INDUSTRIAL
+						});
+				}
+			}
 		}
 		else if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
 			/* start panning */
@@ -58,11 +80,33 @@ void GameStateEditor::handleInput() {
 					this->panningAnchor = mousePressed->position;
 				}
 			}
+			else if (mousePressed->button == sf::Mouse::Button::Left) {
+				// Select map tile
+				if (this->actionState != ActionState::SELECTING) {
+					this->actionState = ActionState::SELECTING;
+					sf::Vector2f pos = this->game->window.mapPixelToCoords(mousePressed->position, this->gameView);
+					selectionStart.x = pos.y / (this->map.tileSize) + pos.x / (2 * this->map.tileSize) - this->map.width * 0.5 - 0.5;
+					selectionStart.y = pos.y / (this->map.tileSize) - pos.x / (2 * this->map.tileSize) + this->map.width * 0.5 + 0.5;
+				}
+			}
+			else if (mousePressed->button == sf::Mouse::Button::Right) {
+				/* Stop selecting */
+				if (this->actionState == ActionState::SELECTING) {
+					this->actionState = ActionState::NONE;
+					this->map.clearSelected();
+				}
+			}
 		}
 		else if (const auto* mouseReleased = event->getIf<sf::Event::MouseButtonReleased>()) {
 			/* Stop panning */
 			if (mouseReleased->button == sf::Mouse::Button::Middle) {
 				this->actionState = ActionState::NONE;
+			}
+			else if (mouseReleased->button == sf::Mouse::Button::Left) {
+				if(this->actionState == ActionState::SELECTING) {
+					this->actionState = ActionState::NONE;
+					this->map.clearSelected();
+				}
 			}
 		}
 		else if (const auto* mouseWheel = event->getIf<sf::Event::MouseWheelScrolled>()) {

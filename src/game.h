@@ -10,6 +10,7 @@
 
 #include "texture_manager.h"
 #include "tile.h"
+#include "gui.h"
 
 class GameState;
 
@@ -17,6 +18,8 @@ class Game {
 private:
 	static TextureManager loadTextures();
 	void loadTiles();
+	void loadStyleSheets();
+	void loadFonts();
 
 	/* States removed by popState(), deleted at the start of the next frame */
 	std::vector<GameState*> poppedStates;
@@ -32,6 +35,8 @@ public:
 	sf::Sprite background;
 
 	std::map<std::string, Tile> tileAtlas;
+	std::map<std::string, GuiStyle> stylesheets;
+	std::map<std::string, sf::Font> fonts;
 
 	void pushState(GameState* state);
 	void popState();

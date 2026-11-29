@@ -4,6 +4,7 @@
 #include <vector>
 #include <fstream>
 #include <iostream>
+#include <algorithm>
 
 #include "map.h"
 #include "tile.h"
@@ -30,11 +31,52 @@ void Map::depthfirstsearch(std::vector<TileType>& whitelist, sf::Vector2i pos,
 	depthfirstsearch(whitelist, pos + sf::Vector2i(0, -1), label, regionType);
 }
 
-void Map::load(const std::string& filename, unsigned int width, unsigned int height, 
+void Map::select(sf::Vector2i start, sf::Vector2i end, std::vector<TileType> blacklist) {
+	// Swap coordinates if necessary
+	if (end.y < start.y) std::swap(start.y, end.y);
+	if (end.x < start.x) std::swap(start.x, end.x);
+
+	// Clamp in range (compare as int: width/height are unsigned, and a negative
+	// coordinate would otherwise convert to a huge value and clamp to the far edge)
+	const int w = int(this->width);
+	const int h = int(this->height);
+	if (end.x >= w)			end.x = w - 1;
+	else if (end.x < 0)		end.x = 0;
+	if (end.y >= h)			end.y = h - 1;
+	else if (end.y < 0)		end.y = 0;
+	if (start.x >= w)		start.x = w - 1;
+	else if (start.x < 0)	start.x = 0;
+	if (start.y >= h)		start.y = h - 1;
+	else if (start.y < 0)	start.y = 0;
+
+	for (int y = start.y; y <= end.y; ++y) {
+		for (int x = start.x; x <= end.x; ++x) {
+			// Check if the tile type is in the blacklist. If it is,
+			// mark it as invalid, otherwise select it
+			this->selected[y * this->width + x] = 1;
+			++this->numSelected;
+			for (auto type : blacklist) {
+				if (this->tiles[y * this->width + x].tileType == type) {
+					this->selected[y * this->width + x] = 2;
+					--this->numSelected;
+					break;
+				}
+			}
+		}
+	}
+}
+
+void Map::clearSelected() {
+	for (auto& tile : this->selected) tile = 0;
+	this->numSelected = 0;
+}
+
+void Map::load(const std::string& filename, unsigned int width, unsigned int height,
 	std::map<std::string, Tile>& tileAtlas) {
 	/* Start from an empty map, so a failed load (or loading twice) never leaves stale tiles */
 	this->tiles.clear();
 	this->resources.clear();
+	this->selected.clear();
 	this->width = 0;
 	this->height = 0;
 
@@ -50,6 +92,7 @@ void Map::load(const std::string& filename, unsigned int width, unsigned int hei
 
 	for (int pos = 0; pos < this->width * this->height; ++pos) {
 		this->resources.push_back(255);
+		this->selected.push_back(0);
 
 		TileType tileType = TileType::VOID;   // stays VOID (grass) if the read fails
 		inputFile.read((char*)&tileType, sizeof(int));
@@ -120,6 +163,14 @@ void Map::draw(sf::RenderWindow & window, float dt) {
 			pos.x = (x - y) * this->tileSize + this->width * this->tileSize;
 			pos.y = (x + y) * this->tileSize * 0.5;
 			this->tiles[y * this->width + x].sprite.setPosition(pos);
+
+			/* Change the colour if the tile is selected */
+			if (this->selected[y * this->width + x]) {
+				this->tiles[y * this->width + x].sprite.setColor(sf::Color(0x7d, 0x7d, 0x7d));
+			}
+			else {
+				this->tiles[y * this->width + x].sprite.setColor(sf::Color(0xff, 0xff, 0xff));
+			}
 
 			/* Draw the tile */
 			this->tiles[y * this->width + x].draw(window, dt);
@@ -212,7 +263,7 @@ void Map::updateDirection(TileType tileType) {
 }
 
 Map::Map()
-	: width(0), height(0), tileSize(8), numSelected(0), numRegions{ 1 }
+	: width(0), height(0), tileSize(8), numRegions{ 1 }, numSelected(0)
 {}
 
 Map::Map(const std::string & filename, unsigned int width, unsigned int height,

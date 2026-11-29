@@ -4,8 +4,9 @@
 #include <SFML/Graphics.hpp>
 #include "game_state.h"
 #include "map.h"
+#include "tile.h"
 
-enum class ActionState {NONE, PANNING};
+enum class ActionState {NONE, PANNING, SELECTING};
 
 class GameStateEditor : public GameState {
 private:
@@ -18,6 +19,11 @@ private:
 
 	sf::Vector2i panningAnchor;
 	float zoomLevel;
+
+	sf::Vector2i selectionStart;
+	sf::Vector2i selectionEnd;
+
+	Tile* currentTile;
 
 	/* Snap gameView's top-left edge to whole screen pixels (avoids dotted seams between tiles) */
 	void alignGameViewToPixels();
