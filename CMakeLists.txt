@@ -26,9 +26,15 @@ add_executable(CityBuilder ${CITYBUILDER_SRC})
 target_compile_features(CityBuilder PRIVATE cxx_std_20)
 target_link_libraries(CityBuilder PRIVATE SFML::Graphics SFML::Window SFML::System)
 
-# Copy media/ next to the executable so relative paths like "media/background.png" resolve
-add_custom_command(TARGET CityBuilder POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
+# Copy media/ next to the executable so relative paths like "media/background.png" resolve.
+# A custom target runs on every build (a POST_BUILD step only runs when the exe is relinked,
+# so edits to media files alone were not copied); copy_directory_if_different only copies
+# files that changed.
+add_custom_target(CopyMedia ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
             "${CMAKE_SOURCE_DIR}/media" "$<TARGET_FILE_DIR:CityBuilder>/media"
+    COMMENT "Copying media/ next to the executable"
+    VERBATIM
 )
+add_dependencies(CityBuilder CopyMedia)
 

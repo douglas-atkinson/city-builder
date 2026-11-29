@@ -164,9 +164,9 @@ earnings are added to `funds`. Income comes from three taxes, each 5% by default
 "Connected" means linked by a chain of roads and zones. The regions are recalculated
 whenever tiles change (`City::tileChanged()`).
 
-The supplied `city_cfg.dat` starts the city with **$10000** and an empty population pool.
-Because the pool is empty, nobody moves into residential zones yet. To try out growth, add a
-starting pool to the config file, for example `populationPool=500`.
+The supplied `city_cfg.dat` starts the city with **$10000** and **500 homeless residents**
+(`populationPool=500`). They move into residential zones as soon as you build some. Change
+the number in the config file to start with a bigger or smaller population.
 
 ## City files
 
@@ -319,5 +319,5 @@ A few existing bugs were also fixed so the game builds and runs.
 - Save and load the city from the editor (`City::save()` already exists)
 - Keep saved cities from being overwritten by the build's copy of `media/`
 - More HUD: tax controls, a pause / speed control, and messages
-- Starting population (immigration) so new residential zones fill up
+- Immigration, so the population can keep growing after the starting pool is used up
 - Code clean-up (ownership of states, resource management)
