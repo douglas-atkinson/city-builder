@@ -2,10 +2,16 @@
 
 A simple city-building simulation game written in C++20 using [SFML 3](https://www.sfml-dev.org/).
 
-The project is in an early stage. The core game loop, a state stack, a simple GUI (menu)
-system, a start screen with a **Load Game** button, and an editor that loads a 64 × 64
-isometric map and lets you pan, zoom, and select tiles are in place; placing tiles and city
-simulation are still to come.
+The project is in an early stage. In place so far:
+
+- the core game loop, a state stack, and a simple GUI (menu) system
+- a start screen with a **Load Game** button
+- an editor that loads a city (a 64 × 64 isometric map plus its settings)
+- in the editor, you can pan and zoom, pick a tile from a right-click menu, and drag to place
+  it for money
+- a daily simulation of population, jobs, goods, and taxes, shown in an info bar
+
+Saving the city and a fuller HUD are still to come.
 
 ## Requirements
 
@@ -46,9 +52,10 @@ Studio generator it is `build/bin/<Config>/`).
 
 ## Running
 
-The game loads its images, font (`media/font.ttf`, used by the GUI), and map from a `media/` folder relative to the working directory.
-The build copies `media/` next to the executable automatically after every build, so run the
-game from the folder that contains `CityBuilder.exe`:
+The game loads everything it needs from a `media/` folder relative to the working directory:
+images, the GUI font (`media/font.ttf`), and the city (`media/city_cfg.dat` and
+`media/city_map.dat`). The build copies `media/` next to the executable automatically after
+every build, so run the game from the folder that contains `CityBuilder.exe`:
 
 ```sh
 cd build/bin
@@ -56,7 +63,7 @@ cd build/bin
 ```
 
 The game opens on the start screen. Click **Load Game** (or press `Space`) to open the editor
-and see the map.
+with the city loaded.
 
 ### Controls
 
@@ -65,31 +72,159 @@ and see the map.
 | Input | Action |
 |-------|--------|
 | Mouse over **Load Game** | Highlights the button |
-| Left click **Load Game** | Open the editor (map view) |
-| `Space` | Open the editor (map view) |
+| Left click **Load Game** | Open the editor |
+| `Space` | Open the editor |
 | `Esc` | Quit |
 
 **Editor**
 
 | Input | Action |
 |-------|--------|
-| Left mouse button + drag | Select a rectangle of tiles (selected tiles are shaded grey) |
-| Release left button / right click | Clear the selection |
-| Middle mouse button + drag | Pan the map |
+| Right click | Open the tile menu at the mouse |
+| Left click a menu entry | Choose that tile for placing (shown at the right of the info bar) |
+| Left click outside the menu | Close the menu |
+| Left mouse button + drag | Select a rectangle of tiles; the total cost is shown next to the mouse |
+| Release left button | Place the chosen tile on the selected tiles, if you can afford it |
+| Right click while dragging | Cancel the selection |
+| Middle mouse button + drag | Pan the map (also closes the menu) |
 | Mouse wheel up | Zoom in (×2) |
 | Mouse wheel down | Zoom out (×2) |
 | `Esc` | Quit |
-
-Selecting does not change the map yet; it is the first step towards placing tiles. Water,
-and any tile of the type currently chosen for placing (grass for now), are marked invalid
-for placement but are shaded the same way.
 
 **Anywhere**
 
 | Input | Action |
 |-------|--------|
 | Window close button | Quit |
-| Resize window | Background scales to fill the window; the start menu stays centred; in the editor the map keeps its position and zoom |
+| Resize window | Background scales to fill the window. The start menu stays centred, and the editor's info bar stays along the bottom. In the editor, the map keeps its position and zoom. |
+
+### Placing tiles
+
+The tile menu offers:
+
+| Entry | Tile | Cost per tile |
+|-------|------|---------------|
+| Flatten | Grass | $50 |
+| Forest | Forest | $100 |
+| Residential Zone | Residential | $300 |
+| Commercial Zone | Commercial | $300 |
+| Industrial Zone | Industrial | $300 |
+| Road | Road | $100 |
+
+The chosen tile starts as Flatten (grass). While you drag, selected tiles are shaded grey.
+Only valid tiles count towards the cost:
+
+- **Flatten** works on any tile except water and grass, so it also clears forest, roads, and
+  zones.
+- **Every other tile** can only be placed on grass. Use Flatten first to clear anything else.
+- Tiles that already are the chosen type are always skipped.
+
+The cost next to the mouse turns red when it reaches your funds. When you let go, the
+tiles are placed only if you can afford all of them. Roads join up with neighbouring roads
+automatically. Bulldozing a zone sends its people back to the pool of homeless or
+unemployed people.
+
+### The info bar
+
+Along the bottom of the editor, from left to right:
+
+| Entry | Shows |
+|-------|-------|
+| Day | Days since the city started (one day passes every second) |
+| Funds | Money available for building |
+| Population | Total population (homeless in brackets) |
+| Employment | People who can work (unemployed in brackets) |
+| Tile | The tile chosen for placing |
+
+## The city simulation
+
+`City` (`city.h` / `city.cpp`) owns the `Map` and runs the simulation. `City::update()`
+advances one day every second, in three passes over the tiles, which are visited in a random
+order shuffled once when the editor opens:
+
+1. **People and jobs.**
+   - Residential zones take up to 4 people per day from the population pool (the homeless),
+     and their population changes with the birth and death rates.
+   - Commercial and industrial zones hire from the employment pool (the unemployed). Higher
+     taxes make them less likely to hire.
+   - Industrial zones also extract resources from the ground. Each tile starts with 255.
+2. **Manufacturing.** Industrial zones collect resources from other industrial zones in the
+   same road-connected region and turn them into goods.
+3. **Trade.** Commercial zones buy goods from connected industry. Their revenue depends on the
+   goods they get and on how many residents live in their region.
+
+Zones whose population is at its limit occasionally grow to the next building level, which
+raises the limit. Tax income is added up as `earnings` each day, and every 30 days the
+earnings are added to `funds`. Income comes from three taxes, each 5% by default:
+
+- residential tax on housed residents
+- commercial tax on shop revenue
+- industrial tax on goods sold
+
+"Connected" means linked by a chain of roads and zones. The regions are recalculated
+whenever tiles change (`City::tileChanged()`).
+
+The supplied `city_cfg.dat` starts the city with **$10000** and an empty population pool.
+Because the pool is empty, nobody moves into residential zones yet. To try out growth, add a
+starting pool to the config file, for example `populationPool=500`.
+
+## City files
+
+A city named `city` is stored as two files in `media/`. The editor loads them when it opens.
+
+### `city_cfg.dat` – settings
+
+A text file of `key=value` lines. Keys that are missing keep their defaults:
+
+| Key | Meaning | Default |
+|-----|---------|---------|
+| `width`, `height` | Map size in tiles (must match the map file) | 0 (empty map) |
+| `day` | Current day | 0 |
+| `funds` | Money available | 0 |
+| `earnings` | Earnings so far this month | 0 |
+| `populationPool` | Homeless residents | 0 |
+| `employmentPool` | Unemployed workers | 0 |
+| `population`, `employable` | City totals | 0 |
+| `birthRate`, `deathRate` | Daily birth and death rates | 0.00055, 0.00023 |
+| `residentialTax`, `commercialTax`, `industrialTax` | Tax rates | 0.05 each |
+
+If the file is missing, an error is printed to the console and the map is empty.
+
+### `city_map.dat` – tiles
+
+A 64 × 64 grid of tiles drawn in an isometric (diamond) layout, with the camera centred on the
+map. Each tile's footprint is 16 × 8 pixels at normal zoom; zone and road tiles use taller
+sprites. The supplied map is grass and forest with a river running through it.
+
+Tile types and their textures are set up in `Game::loadTiles()` (`game.cpp`):
+
+| Tile | Texture | Notes |
+|------|---------|-------|
+| Grass | `grass.png` | |
+| Forest | `forest.png` | |
+| Water | `water.png` | Animated (4 frames); cannot be built on |
+| Residential | `residential.png` | 6 building levels, 50 residents per level |
+| Commercial | `commercial.png` | 4 building levels, 50 workers per level |
+| Industrial | `industrial.png` | 4 building levels, 50 workers per level |
+| Road | `road.png` | 11 variants, chosen by neighbouring roads |
+
+The file is raw binary with no header: width × height tile records, row by row, 24 bytes each
+(native byte order, little-endian on x86/x64):
+
+| Field | Type | Bytes |
+|-------|------|-------|
+| Tile type (`TileType`: 0 Void, 1 Grass, 2 Forest, 3 Water, 4 Residential, 5 Commercial, 6 Industrial, 7 Road) | `int` | 4 |
+| Tile variant | `int` | 4 |
+| Transport region | `int` | 4 |
+| Population | `double` | 8 |
+| Stored goods | `float` | 4 |
+
+### Saving
+
+`City::save()` writes both files (`Map::save()` writes the map), but it is not yet hooked up
+to any control. It writes them to the `media/` folder next to the executable. The build copies
+`media/` over that folder every time, so a rebuild would replace a saved city with the
+original files.
 
 ## The GUI
 
@@ -100,48 +235,21 @@ for placement but are shaded the same way.
   `Game::loadFonts()` loads from `media/font.ttf` as `"main_font"`.
 - `GuiEntry` – one menu entry: a rectangle, its text, and the message it returns when clicked.
 - `Gui` – a list of entries laid out vertically or horizontally. It is drawable and
-  transformable: set its position and origin, call `show()` to lay the entries out, then use
-  `getEntry(mousePos)` (returns -1 when not over an entry), `highlight(entry)`, and
-  `activate(mousePos)` (returns the entry's message, or `"null"`).
+  transformable.
+  - Set its position and origin, then call `show()` to lay the entries out.
+  - `getEntry(mousePos)` returns the entry under the mouse, or -1.
+  - `highlight(entry)` highlights one entry.
+  - `activate(mousePos)` returns the message of the entry under the mouse, or `"null"`.
+  - `setEntryText(entry, text)` changes an entry's text.
 
-The start screen keeps its menus in a `std::map<std::string, Gui>`; it currently has one,
-`"menu"`, with a single **Load Game** entry whose message is `"load_game"`.
+Each state keeps its menus in a `std::map<std::string, Gui>`:
 
-## The map
-
-The editor loads `media/city_map.dat` when it opens: a 64 × 64 grid of tiles drawn in an
-isometric (diamond) layout, with the camera centred on the map. Each tile's footprint is
-16 × 8 pixels at normal zoom; zone and road tiles use taller sprites. The current map is
-grass and forest with a river running through it.
-
-Tile types and their textures are set up in `Game::loadTiles()` (`game.cpp`):
-
-| Tile | Texture | Notes |
-|------|---------|-------|
-| Grass | `grass.png` | |
-| Forest | `forest.png` | |
-| Water | `water.png` | Animated (4 frames) |
-| Residential | `residential.png` | 6 building levels |
-| Commercial | `commercial.png` | 4 building levels |
-| Industrial | `industrial.png` | 4 building levels |
-| Road | `road.png` | 11 variants, chosen by neighbouring roads |
-
-### Map file format
-
-`city_map.dat` is a raw binary file with no header: 64 × 64 = 4096 tile records, row by row,
-24 bytes each (native byte order, little-endian on x86/x64):
-
-| Field | Type | Bytes |
-|-------|------|-------|
-| Tile type (`TileType`: 0 Void, 1 Grass, 2 Forest, 3 Water, 4 Residential, 5 Commercial, 6 Industrial, 7 Road) | `int` | 4 |
-| Tile variant | `int` | 4 |
-| Transport region | `int` | 4 |
-| Population | `double` | 8 |
-| Stored goods | `float` | 4 |
-
-`Map::load()` reads this format and `Map::save()` writes it. If the file is missing, the
-editor shows an empty map and an error is printed to the console. Saving is implemented but
-not yet hooked up to any control.
+| State | Gui | Contents |
+|-------|-----|----------|
+| Start screen | `"menu"` | **Load Game** button (message `"load_game"`) |
+| Editor | `"rightClickMenu"` | Tile menu; each entry's message is the tile's name in the tile atlas |
+| Editor | `"selectionCostText"` | Cost shown next to the mouse while selecting (`"text"` style) |
+| Editor | `"infoBar"` | Horizontal bar of 5 entries along the bottom, updated every frame |
 
 ## Project layout
 
@@ -149,49 +257,67 @@ not yet hooked up to any control.
 city-builder/
 ├── CMakeLists.txt          Build script (fetches SFML, copies media/ after build)
 ├── CMakeSettings.json      Visual Studio CMake configuration
-├── media/                  Textures, font, and the map file (city_map.dat)
+├── media/                  Textures, font, and the city (city_cfg.dat, city_map.dat)
 └── src/
     ├── main.cpp                Entry point – creates Game and pushes the start state
-    ├── game.h / game.cpp       Window, textures, tile atlas, state stack, main loop
+    ├── game.h / game.cpp       Window, textures, tile atlas, fonts, styles, state stack, main loop
     ├── game_state.h / .cpp     Abstract base class for game states
     ├── game_state_start.*      Start screen state with the Load Game menu
-    ├── game_state_editor.*     Editor state: shows the map, pan, zoom, tile selection
+    ├── game_state_editor.*     Editor state: map view, tile menu, selection and placing, info bar
+    ├── city.*                  City: settings, simulation, placing tiles (bulldoze), load/save
     ├── gui.*                   GUI system: styles, menu entries, menus
     ├── map.*                   Map: load/save, isometric drawing, selection, connected regions, road directions
     ├── texture_manager.*       Loads textures once and hands out references by name
     ├── animation_handler.*     Sprite-sheet animation (frame selection over time)
-    └── tile.*                  Map tile: type, sprite/animation, population, production
+    └── tile.*                  Map tile: type, sprite/animation, cost, population, production
 ```
 
 ### How it fits together
 
-- `Game` owns the `sf::RenderWindow`, the `TextureManager`, the shared background sprite, the
-  tile atlas (one prototype `Tile` per tile type), the fonts and GUI style sheets, and a
-  stack of `GameState` pointers.
+- `Game` owns these, and runs the main loop:
+  - the `sf::RenderWindow` and the `TextureManager`
+  - the shared background sprite
+  - the tile atlas (one prototype `Tile` per tile type)
+  - the fonts and GUI style sheets
+  - a stack of `GameState` pointers
+
   `gameLoop()` runs the top state's `handleInput()`, `update(dt)`, and `draw(dt)` every
   frame (capped at 60 FPS).
 - Each state handles its own window events and owns its own `sf::View`s.
 - Clicking **Load Game** (or pressing `Space`) on the start screen pushes a
   `GameStateEditor` on top of the stack.
-- The editor owns a `Map`, which copies tiles from the atlas as it reads the map file. It
-  draws the background in `guiView` (fixed to the window) and the map in `gameView` (the
-  camera that pans and zooms).
-- When you drag with the left button, the editor converts the mouse position from screen to
-  map tile coordinates and calls `Map::select()`. That function marks each tile in
-  `Map::selected` as selected or invalid, and `Map::draw()` shades those tiles.
+- The editor owns a `City`, which loads `city_cfg.dat` and then its `Map`. The map copies
+  tiles from the atlas as it reads `city_map.dat`.
+- The editor draws three layers:
+  1. the background, in `guiView` (fixed to the window)
+  2. the map, in `gameView` (the camera that pans and zooms)
+  3. its GUIs, in `guiView` again
+- `GameStateEditor::update()` calls `City::update(dt)` and refreshes the info bar.
+- When you drag with the left button:
+  1. The editor converts the mouse position from screen to map tile coordinates.
+  2. It calls `Map::select()`, which marks each tile in `Map::selected` as selected or
+     invalid. `Map::draw()` shades those tiles.
+  3. On release, `City::bulldoze()` copies the chosen tile from the atlas onto every
+     selected tile.
+  4. The funds are charged, and `City::tileChanged()` updates road directions and regions.
 
 ## Project history
 
 The code was originally written for CMake 3.0, SFML 2.x, and C++11, and has been ported to
-CMake 3.28, SFML 3.1, and C++20. The port was kept as small as possible: mainly the SFML 3
-event API (`pollEvent()` returning `std::optional<sf::Event>`), vector-based `setSize` /
-`setScale`, scoped `sf::Keyboard::Key` values, and sprites that must be constructed with a
-texture. A few existing bugs were also fixed so the game builds and runs.
+CMake 3.28, SFML 3.1, and C++20. The port was kept as small as possible. The main changes
+were:
+
+- the SFML 3 event API (`pollEvent()` returning `std::optional<sf::Event>`)
+- vector-based `setSize` / `setScale`
+- scoped `sf::Keyboard::Key` values
+- sprites that must be constructed with a texture
+
+A few existing bugs were also fixed so the game builds and runs.
 
 ## Roadmap
 
-- Tile editing in the editor: place grass, forest, roads, and zones on the selected tiles
-- Save the map from the editor (`Map::save()` already exists)
-- Editor HUD in `guiView` (tile picker, money, population) built on the GUI system
-- City simulation (population, zones, economy)
+- Save and load the city from the editor (`City::save()` already exists)
+- Keep saved cities from being overwritten by the build's copy of `media/`
+- More HUD: tax controls, a pause / speed control, and messages
+- Starting population (immigration) so new residential zones fill up
 - Code clean-up (ownership of states, resource management)
