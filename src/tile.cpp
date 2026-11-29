@@ -1,18 +1,10 @@
-#include <SFML/Graphics.hpp>
 #include <cstdlib>
 #include <string>
 
-#include "animation_handler.h"
 #include "tile.h"
 
-Tile::Tile(
-    const int tileSize, const int height, sf::Texture& texture,
-    const std::vector<Animation>& animations, const TileType tileType,
-    const int cost, const int maxPopPerLevel, const int maxLevels
-)
-    : animHandler(sf::IntRect({ 0, 0 }, { tileSize * 2, tileSize * height })),
-      sprite(texture),
-      tileType(tileType),
+Tile::Tile(const TileType tileType, const int cost, const int maxPopPerLevel, const int maxLevels)
+    : tileType(tileType),
       tileVariant(0),
       region(0),
       cost(cost),
@@ -21,27 +13,7 @@ Tile::Tile(
       maxLevels(maxLevels),
       production(0),
       storedGoods(0)
-{
-    this->sprite.setOrigin(sf::Vector2f(0.0f, float(tileSize * (height - 1))));
-    for (const auto& animation : animations)
-    {
-        this->animHandler.addAnim(animation);
-    }
-}
-
-void Tile::draw(sf::RenderWindow& window, float dt) {
-    /* Change the sprite to reflect the tile variant */
-    this->animHandler.changeAnim(this->tileVariant);
-
-    /* Update the animation */
-    this->animHandler.update(dt);
-
-    /* Update the sprite */
-    this->sprite.setTextureRect(this->animHandler.bounds);
-
-    /* Draw the tile */
-    window.draw(this->sprite);
-}
+{}
 
 void Tile::update() {
     // If the population is at the maximum value for the tile,

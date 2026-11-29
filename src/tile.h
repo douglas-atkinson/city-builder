@@ -1,12 +1,11 @@
 #ifndef TILE_H
 #define TILE_H
 
-#include <SFML/Graphics.hpp>
 #include <string>
-#include <vector>
 #include <map>
 
-#include "animation_handler.h"
+/* Game data for one map tile. No SFML here: how a tile type looks (texture, animations)
+ * is in TileArt (map_renderer.h), and MapRenderer draws the map. */
 
 enum class TileType { VOID, GRASS, FOREST, WATER, RESIDENTIAL, COMMERCIAL, INDUSTRIAL, ROAD };
 
@@ -19,12 +18,11 @@ using TileAtlas = std::map<TileType, Tile>;
 
 class Tile {
 public:
-	AnimationHandler animHandler;
-	sf::Sprite sprite;
-
 	TileType tileType;
 
-	/* Tile variant, allowing for different looking versions of the same tile */
+	/* Tile variant, allowing for different looking versions of the same tile:
+	 * the building level of a zone, or the direction of a road. Selects the row of
+	 * the tile's sprite sheet. */
 	int tileVariant;
 
 	/* Transport region ID: tiles with the same (non-zero) region are connected by roads/zones */
@@ -44,13 +42,7 @@ public:
 	// Goods stored
 	float storedGoods;
 
-	Tile(
-		const int tileSize, const int height, sf::Texture& texture,
-		const std::vector<Animation>& animations, const TileType tileType,
-		const int cost, const int maxPopPerLevel, const int maxLevels
-	);
-
-	void draw(sf::RenderWindow& window, float dt);
+	Tile(const TileType tileType, const int cost, const int maxPopPerLevel, const int maxLevels);
 
 	void update();
 

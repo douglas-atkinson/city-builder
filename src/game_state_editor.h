@@ -9,6 +9,7 @@
 #include "map.h"
 #include "tile.h"
 #include "city.h"
+#include "map_renderer.h"
 
 enum class ActionState {NONE, PANNING, SELECTING};
 
@@ -17,6 +18,7 @@ private:
 	ActionState actionState;
 
 	City city;
+	MapRenderer mapRenderer;
 
 	sf::View gameView;
 	sf::View guiView;

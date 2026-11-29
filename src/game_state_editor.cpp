@@ -19,6 +19,7 @@ GameStateEditor::GameStateEditor(Game * game)
 	: GameState(game),
 	  actionState(ActionState::NONE),
 	  city(cityName, this->game->tileSize, this->game->tileAtlas),
+	  mapRenderer(this->game->tileArt, this->game->tileSize),
 	  /* Camera centred on the map (city is declared before gameView, so its map is already loaded) */
 	  gameView(sf::Vector2f(float(city.map.width), city.map.height * 0.5f) * float(city.map.tileSize),
 	           sf::Vector2f(game->window.getSize())),
@@ -74,7 +75,7 @@ void GameStateEditor::draw(const float dt) {
 
 	this->alignGameViewToPixels();   // covers every way the view changes: resize, pan, zoom
 	this->game->window.setView(this->gameView);
-	this->city.map.draw(this->game->window, dt);
+	this->mapRenderer.draw(this->game->window, this->city.map, dt);
 
 	this->game->window.setView(this->guiView);
 	for (const auto& gui : this->guiSystem) this->game->window.draw(gui.second);

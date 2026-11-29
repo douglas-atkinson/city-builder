@@ -1,4 +1,4 @@
-#include <SFML/Graphics.hpp>
+#include <SFML/System/Vector2.hpp>   // sf::Vector2i / sf::Vector2f only; Map does no drawing
 #include <string>
 #include <map>
 #include <vector>
@@ -79,7 +79,7 @@ void Map::load(const std::string& filename, int width, int height, const TileAtl
 	inputFile.open(filename, std::ios::in | std::ios::binary);
 	if (!inputFile) {
 		std::cerr << "Failed to open map file \"" << filename << "\"\n";
-		return;   // leave the map empty (0 x 0), so draw() has nothing to draw
+		return;   // leave the map empty (0 x 0), so there is nothing to draw
 	}
 
 	this->width = width;
@@ -148,26 +148,6 @@ sf::Vector2i Map::worldToTile(sf::Vector2f world) const {
 	const double x = world.y / this->tileSize + world.x / (2 * this->tileSize) - this->width * 0.5 - 0.5;
 	const double y = world.y / this->tileSize - world.x / (2 * this->tileSize) + this->width * 0.5 + 0.5;
 	return sf::Vector2i(int(x), int(y));
-}
-
-void Map::draw(sf::RenderWindow & window, float dt) {
-	for (int y = 0; y < this->height; ++y) {
-		for (int x = 0; x < this->width; ++x) {
-			/* Set the position of the tile in the 2d world */
-			this->tiles[y * this->width + x].sprite.setPosition(this->tileToWorld(x, y));
-
-			/* Change the colour if the tile is selected */
-			if (this->selected[y * this->width + x]) {
-				this->tiles[y * this->width + x].sprite.setColor(sf::Color(0x7d, 0x7d, 0x7d));
-			}
-			else {
-				this->tiles[y * this->width + x].sprite.setColor(sf::Color(0xff, 0xff, 0xff));
-			}
-
-			/* Draw the tile */
-			this->tiles[y * this->width + x].draw(window, dt);
-		}
-	}
 }
 
 void Map::findConnectedRegions(const std::vector<TileType>& whitelist) {

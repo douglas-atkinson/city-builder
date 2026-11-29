@@ -1,7 +1,7 @@
 #ifndef MAP_H
 #define MAP_H
 
-#include <SFML/Graphics.hpp>
+#include <SFML/System/Vector2.hpp>   // sf::Vector2i / sf::Vector2f only; Map does no drawing
 
 #include <string>
 #include <map>
@@ -49,9 +49,6 @@ public:
 	 * tile under a world position (possibly off the map, so callers clamp). */
 	sf::Vector2f tileToWorld(int x, int y) const;
 	sf::Vector2i worldToTile(sf::Vector2f world) const;
-
-	// Draw the map
-	void draw(sf::RenderWindow& window, float dt);
 
 	// Label connected groups of whitelisted tiles: tiles in the same group get the same
 	// Tile::region (1, 2, ...); all other tiles get 0

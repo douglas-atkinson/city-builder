@@ -10,6 +10,7 @@
 
 #include "texture_manager.h"
 #include "tile.h"
+#include "map_renderer.h"
 #include "gui.h"
 
 class GameState;
@@ -34,7 +35,8 @@ public:
 	TextureManager texmgr;     // must be declared before background
 	sf::Sprite background;
 
-	TileAtlas tileAtlas;
+	TileAtlas tileAtlas;       // game data for each tile type
+	TileArtAtlas tileArt;      // how each tile type looks (used by MapRenderer)
 	std::map<std::string, GuiStyle> stylesheets;
 	std::map<std::string, sf::Font> fonts;
 
