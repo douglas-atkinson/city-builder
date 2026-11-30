@@ -103,7 +103,7 @@ with `-DCITYBUILDER_BUILD_TESTS=OFF`.
 
 | Test group | Checks |
 |------------|--------|
-| `CityTest` | Loading the settings and map; saving every setting in order; a saved city is loaded instead of the supplied one; an empty map is never saved; bulldozing a zone sends its residents back to the pool; a day lasts 5 s at normal speed, 10 s slow, 1 s fast; nothing happens while paused; changing speed keeps the progress through the day; the calendar (12 months of 30 days); residents move into a zone one a day; earnings are paid into funds at the start of each month |
+| `CityTest` | Loading the settings and map; saving every setting in order; a saved city is loaded instead of the supplied one; an empty map is never saved; bulldozing a zone sends its residents back to the pool; a day lasts 5 s at normal speed, 10 s slow, 1 s fast; nothing happens while paused; changing speed keeps the progress through the day; the calendar (12 months of 30 days); residents move into a zone one a day; earnings are paid into funds at the start of each month; totals counted when a new city loads, and kept from a saved city; demand for a new city, with empty homes, and as shops and jobs are built; the homeless and jobless leave (and a shrinking population loses workers); newcomers arrive when there are spare homes, more with spare jobs, and none while the homeless still need the homes |
 | `PlacingTest` | Flatten clears forest but not water; roads and zones only go on grass, and never on their own type; nothing changes without enough funds; placed roads get directions and a region |
 
 `test_helpers.h` has the shared pieces:
@@ -117,9 +117,11 @@ with `-DCITYBUILDER_BUILD_TESTS=OFF`.
 Add a `TEST(...)` or `TEST_F(...)` to one of the files in `tests/`, or add a new `.cpp` file
 there; the build picks it up automatically. Tests that read or write files should derive
 their fixture from `TempFolderTest`. For tests that run the simulation, use
-`advanceDays(city, n)`, which switches the city to fast speed and runs n days. Set
-`birthRate=0` and `deathRate=0` in the test city's settings (as `writeGrassCity()` does), and
-avoid situations that depend on random numbers, so the results are exact.
+`advanceDays(city, n)`, which switches the city to fast speed and runs n days. `writeGrassCity()`
+switches off births, deaths, and migration, so the results are exact. A test can switch one
+back on by repeating its key later in the settings, e.g. `"homelessLeaveRate=0.01\n"`. Avoid
+situations that depend on random numbers. `place(city, x, y, type)` puts a zone or road on one
+tile.
 
 ## Running
 
@@ -242,6 +244,21 @@ Along the bottom of the editor, from left to right:
 | Employment | People who can work (unemployed in brackets) |
 | Tile | The tile chosen for placing |
 
+### The R/C/I meters
+
+At the bottom right, just above the info bar, three bars show what the city needs (see
+[Demand and migration](#demand-and-migration)):
+
+| Bar | Colour | Up (more wanted) | Down (too much) |
+|-----|--------|------------------|-----------------|
+| **R** – residential | green | people are homeless or would move here: build homes | homes stand empty |
+| **C** – commercial | blue | residents want more shops | more shop jobs than residents need |
+| **I** – industrial | yellow | workers are unemployed: build jobs | more free jobs than unemployed workers |
+
+A full bar means a shortfall (or surplus) of 50 or more people. The meters update as soon as
+you build, even while the game is paused, so you can see the effect of a zone before time
+starts.
+
 ## The city simulation
 
 `City` (`city.h` / `city.cpp`) owns the `Map` and runs the simulation.
@@ -267,6 +284,10 @@ which are visited in a random order shuffled when the city loads:
    industrial zones in the same road-connected region and turn them into goods.
 3. **Trade** (`trade()`). Commercial zones buy goods from connected industry. Their revenue
    depends on the goods they get and on how many residents live in their region.
+
+After the passes, births and deaths change the homeless pool, people arrive and leave
+(`migrate()`, see [Demand and migration](#demand-and-migration)), and the population,
+employment, earnings, and demand are updated.
 
 Zones whose population is at its limit occasionally grow to the next building level, which
 raises the limit (`growZone()`: a 1% chance per day at level 0, less at higher levels). Tax
@@ -294,6 +315,7 @@ tune:
 - `goodsPrice` (100) and `incomePerResident` (15)
 - `zoneGrowthChance`
 - the shop revenue constants
+- `demandScale` (50 people for a full meter) and `shopJobsPerResident` (0.25)
 
 All random numbers come from one `std::mt19937`, seeded randomly, so every run plays out a
 little differently.
@@ -303,8 +325,53 @@ The supplied `city_cfg.dat` starts the city with **$10000** and **500 homeless r
 zone per day. Change the number in the config file to start with a bigger or smaller
 population.
 
-The info bar shows a population of 0 until the first day has passed, because the population
-is only counted during a day's simulation.
+### Demand and migration
+
+People come to the city, and leave it, once a day (`City::migrate()`).
+
+**Arriving.** Newcomers only come when there are **spare homes**: empty homes that the
+homeless don't already need.
+- `baseArrivals` people (default 2) come each day anyway.
+- `jobAttraction` more come per spare job (default 0.1). A spare job is one the unemployed
+  don't already fill, so 50 spare jobs bring 5 more a day.
+- Arrivals never exceed the number of spare homes.
+- Newcomers arrive homeless and move into zones over the following days, one per zone per day.
+
+**Leaving.** Each day:
+- `homelessLeaveRate` of the homeless (default 1%) give up and leave.
+- `unemployedLeaveRate` of the unemployed who have no free job to go to (default 1%) leave,
+  and so do their households. Half the population can work, so each leaving worker takes 2
+  residents.
+
+People leave from the homeless first, then from residential zones.
+
+**Workers.** Half of everyone who arrives (or leaves) can work, so arrivals join the
+unemployed, and departures leave from it. Before, a shrinking population added workers by
+mistake; it now removes them.
+
+**Demand** (`City::getDemand()`) measures what the city is short of, in people. 50 people is
+a full meter (+1), and the same surplus is −1:
+
+| Demand | Calculation |
+|--------|-------------|
+| Residential | homeless + would-be newcomers − empty homes |
+| Commercial | shop jobs wanted (1 per 4 residents) − shop jobs in commercial zones |
+| Industrial | unemployed workers − free jobs |
+
+Demand is recalculated at the end of each day, and whenever tiles change (placing or
+bulldozing). It's shown as the [R/C/I meters](#the-rci-meters).
+
+**What this means for play:**
+- Homes alone bring people, but without jobs they become unemployed and start leaving.
+- Jobs bring more newcomers, but only if there are homes for them.
+- Shops are needed as the population grows.
+- Zones that are full occasionally grow a building level, adding homes or jobs, so a
+  balanced city keeps growing by itself.
+
+**Totals at load.** When a city loads without totals in its settings (like the supplied city,
+which only has `populationPool`), the population, employable, and unemployed totals are
+counted straight away. So the info bar is right before the first day: for the supplied city,
+`500 (500)` and `250 (250)`. A saved city's totals are kept as saved.
 
 ## City files
 
@@ -324,9 +391,17 @@ A text file of `key=value` lines. Keys that are missing keep their defaults:
 | `earnings` | Earnings so far this month | 0 |
 | `populationPool` | Homeless residents | 0 |
 | `employmentPool` | Unemployed workers | 0 |
-| `population`, `employable` | City totals | 0 |
+| `population`, `employable` | City totals | counted from the city's people if missing |
 | `birthRate`, `deathRate` | Daily birth and death rates | 0.00055, 0.00023 |
+| `baseArrivals` | Newcomers per day when there are spare homes | 2 |
+| `jobAttraction` | Extra newcomers per day for each spare job | 0.1 |
+| `homelessLeaveRate` | Share of the homeless who leave each day | 0.01 |
+| `unemployedLeaveRate` | Share of the jobless unemployed who leave (with their households) each day | 0.01 |
 | `residentialTax`, `commercialTax`, `industrialTax` | Tax rates | 0.05 each |
+
+The four migration settings let you tune how fast the city grows and shrinks without
+recompiling. For example, set `homelessLeaveRate=0` to make homeless people wait forever.
+`employmentPool` is also counted from the city's people if it is missing.
 
 If the file is missing, an error is printed to the console and the map is empty. Unknown keys
 are ignored.
@@ -490,6 +565,12 @@ Each state keeps its menus as named members:
 
 The editor draws its menus in that order (info bar first), so the tile menu and the cost
 text appear on top of the info bar.
+
+`DemandMeters` (also in `gui.h`) draws the [R/C/I meters](#the-rci-meters): a dark panel
+with three bars that grow up or down from a middle line, labelled R, C, and I. It is drawable
+and transformable like `Gui`. `setValues(residential, commercial, industrial)` takes values
+from −1 to +1. The editor keeps it at the bottom right (`placeDemandMeters()`, also on
+resize), updates it every frame from `City::getDemand()`, and draws it after the info bar.
 
 ## Project layout
 
@@ -687,11 +768,11 @@ can't disturb it.
 - An on-screen "saved" message instead of only the console
 - Making the game more fun, in this order:
   1. ~~A slower game clock with pause and speeds~~ (done: see [Game speed](#game-speed))
-  2. Demand and migration: R/C/I demand meters, with people moving in when there are homes
-     and jobs and leaving when there aren't (also fixes the population showing 0 before the
-     first day)
+  2. ~~Demand and migration with R/C/I meters~~ (done: see
+     [Demand and migration](#demand-and-migration))
   3. A real budget: road upkeep, adjustable taxes, a monthly summary, and the risk of going
-     broke
+     broke. This is needed: with nothing to pay for but building, funds pile up (about
+     $260,000 after three years in a test city).
   4. Information and feedback: tile details on hover, highlighting unconnected zones, and
      short advice messages
   5. Better growth rules: zones need road access, desirability (forest and water near homes,
