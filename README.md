@@ -20,11 +20,13 @@ A fuller HUD and more simulation features are still to come.
 |------|---------|
 | CMake | 3.28 or newer |
 | C++ compiler | C++20 support (tested with MSVC from Visual Studio 2026) |
-| Git | Needed by CMake to fetch SFML |
+| Git | Needed by CMake to fetch SFML and GoogleTest |
 | SFML | 3.1.0 – downloaded and built automatically, no separate install needed |
+| GoogleTest | 1.15.2 – for the tests; downloaded automatically |
 
-SFML and its dependencies are fetched with CMake's `FetchContent` the first time the project
-is configured, so the first configure needs an internet connection and takes a little longer.
+SFML, its dependencies, and GoogleTest are fetched with CMake's `FetchContent` the first time
+the project is configured, so the first configure needs an internet connection and takes a
+little longer.
 
 On Linux, SFML needs some system development packages (X11, OpenGL, udev, etc.). See the
 [SFML build documentation](https://www.sfml-dev.org/tutorials/3.0/getting-started/build-from-source/)
@@ -52,8 +54,71 @@ The executable is written to `build/bin/` (with a multi-config generator such as
 Studio generator it is `build/bin/<Config>/`).
 
 The project's own code is compiled with extra warnings: `/W4` on MSVC, `-Wall -Wextra` on GCC
-and Clang. It currently builds with no warnings. SFML's headers are treated as system headers,
-so they add none.
+and Clang. It currently builds with no warnings. SFML's and GoogleTest's headers are treated
+as system headers, so they add none.
+
+The build makes three targets:
+
+| Target | What it is |
+|--------|------------|
+| `CityLogic` | Static library with the game logic (`tile`, `map`, `city`, `vec2`). It does not link SFML. |
+| `CityBuilder` | The game. It links `CityLogic` and SFML. |
+| `CityLogicTests` | The tests (see [Tests](#tests)). They link `CityLogic` and GoogleTest. |
+
+## Tests
+
+The game logic has automated tests in `tests/`, written with
+[GoogleTest](https://github.com/google/googletest). The game logic doesn't use SFML, so the
+tests run without opening a window. All 25 take about a second.
+
+### Running the tests
+
+- **Visual Studio:** build, then open **Test → Test Explorer**. Each test is listed
+  separately; run them all, or one at a time.
+- **Command line:**
+
+  ```sh
+  cmake --build build
+  ctest --test-dir build --output-on-failure
+  ```
+
+  To run some of the tests, filter by name, e.g. `ctest --test-dir build -R MapRoads`.
+
+The tests are built by default. To leave them out (and skip downloading GoogleTest), configure
+with `-DCITYBUILDER_BUILD_TESTS=OFF`.
+
+### What they cover
+
+**`map_tests.cpp`**
+
+| Test group | Checks |
+|------------|--------|
+| `MapProjection` | `worldToTile()` finds the right tile for every tile's centre; the corners of the diamond are where they should be |
+| `MapSelect` | Selecting with the corners in either order; clamping off the map; blacklisted tiles marked invalid; clearing |
+| `MapRegions` | Connected groups numbered in scan order, and old numbers reset; a 512 × 512 connected area (which used to overflow the stack) |
+| `MapRoads` | Straight, crossroads, corner, and T-junction variants; a road with no road neighbours keeps its variant |
+| `MapFileTest` | Save then load gives the same tiles (24 bytes each); a short file is filled with grass; an unknown tile type loads as grass; a missing file gives an empty map |
+
+**`city_tests.cpp`**
+
+| Test group | Checks |
+|------------|--------|
+| `CityTest` | Loading the settings and map; saving every setting in order; a saved city is loaded instead of the supplied one; an empty map is never saved; bulldozing a zone sends its residents back to the pool; a day passes every second; residents move into a zone at most 4 a day; earnings are paid into funds at the start of each month |
+| `PlacingTest` | Flatten clears forest but not water; roads and zones only go on grass, and never on their own type; nothing changes without enough funds; placed roads get directions and a region |
+
+`test_helpers.h` has the shared pieces:
+- `makeAtlas()`: the game's tile types and costs
+- `makeMap()` and `setTile()`: build a map in code, without a file
+- `TempFolderTest`: runs a test in its own temporary folder, so tests that load and save
+  cities never touch the real files
+
+### Adding a test
+
+Add a `TEST(...)` or `TEST_F(...)` to one of the files in `tests/`, or add a new `.cpp` file
+there; the build picks it up automatically. Tests that read or write files should derive
+their fixture from `TempFolderTest`. For tests that call `City::update()`, set
+`birthRate=0` and `deathRate=0` in the test city's settings (as `writeGrassCity()` does), and
+avoid situations that depend on random numbers, so the results are exact.
 
 ## Running
 
@@ -391,9 +456,10 @@ text appear on top of the info bar.
 
 ```
 city-builder/
-├── CMakeLists.txt          Build script (fetches SFML, CopyMedia target copies media/ every build)
+├── CMakeLists.txt          Build script (fetches SFML and GoogleTest; CityLogic, CityBuilder, CityLogicTests; copies media/)
 ├── CMakeSettings.json      Visual Studio CMake configuration
 ├── media/                  Textures, font, and the city (city_cfg.dat, city_map.dat)
+├── tests/                  Game logic tests: map_tests.cpp, city_tests.cpp, test_helpers.h
 └── src/
     ├── main.cpp                Entry point – creates Game and pushes the start state
     ├── game.h / game.cpp       Window, textures, tile data and art, fonts, styles, state stack, main loop
@@ -420,9 +486,10 @@ The code is in three layers:
 | **Drawing**: how tiles look, drawing the map, menus, textures, animation | `map_renderer.*`, `gui.*`, `texture_manager.*`, `animation_handler.*` | Yes |
 | **Glue**: the window, the main loop, and the states that turn input into calls on the game logic and hand its data to the drawing code | `game.*`, `game_state*.*`, `main.cpp` | Yes |
 
-- **The game logic doesn't depend on SFML.** `tile.cpp`, `map.cpp`, and `city.cpp` compile
-  without SFML's headers. It could be tested, or reused with a different graphics library,
-  on its own.
+- **The game logic doesn't depend on SFML.** It's built as its own library, `CityLogic`, which
+  doesn't link SFML, so adding an SFML `#include` to it would fail to build. That's what lets
+  the [tests](#tests) run without a window. It could also be reused with a different graphics
+  library.
 - **Coordinates:** the game logic uses `Vec2i` (map tile coordinates) and `Vec2f` (world
   coordinates) from `vec2.h`. They are converted to and from SFML's vectors only at the
   boundary:
@@ -553,11 +620,22 @@ screenshots pixel for pixel.
    they meet SFML (see [Layers](#layers)). `tile.cpp`, `map.cpp`, and `city.cpp` compile
    without SFML's include folder. A seeded 730-day test gives identical results and saves.
 
+7. **Automated tests.** 25 GoogleTest tests for the game logic (see [Tests](#tests)). The game
+   logic became the `CityLogic` library so the game and the tests share it.
+
+   Writing the tests found a bug. `City::update()` visits the tiles in a shuffled order, but
+   the order was only set up if the caller remembered to call `shuffleTiles()`. The editor
+   did; anything else read past the end of an empty list on the first day. `City::load()` now
+   sets up the order itself.
+
+   To check the tests can catch mistakes, small errors were put into `map.cpp` on purpose
+   (a wrong road variant, a misplaced half tile). Each made exactly the matching test fail.
+
 That completes the planned improvements. Across all of them:
 - The map is drawn with a handful of draw calls instead of 4,096.
 - Each tile takes 40 bytes instead of 384.
 - A simulated day takes about a tenth of the time.
-- The game logic is separate from SFML.
+- The game logic is separate from SFML and covered by automated tests.
 - The game still looks and behaves the same.
 
 The screenshot checks post their mouse and keyboard input straight to the game window, and
@@ -570,4 +648,5 @@ can't disturb it.
 - An on-screen "saved" message instead of only the console
 - More HUD: tax controls, a pause / speed control, and messages
 - Immigration, so the population can keep growing after the starting pool is used up
-- Automated tests for the game logic. It doesn't use SFML, so tests can run without a window.
+- More tests: the manufacturing and trade passes, and zone growth. These need control over
+  the random numbers, for example by letting tests seed the city's generator.
