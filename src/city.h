@@ -108,7 +108,7 @@ public:
 	// Select the rectangle of tiles from start to end (map tile coordinates, any order, may be
 	// off the map) for placing a tile of this type. Clears the previous selection first. Tiles
 	// the type can't be placed on are marked invalid and don't count (see placementBlacklist)
-	void selectForPlacing(sf::Vector2i start, sf::Vector2i end, TileType type);
+	void selectForPlacing(Vec2i start, Vec2i end, TileType type);
 
 	// Total cost of placing a tile of this type on every valid selected tile
 	int selectionCost(TileType type) const;

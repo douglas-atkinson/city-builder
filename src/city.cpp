@@ -362,7 +362,7 @@ static std::vector<TileType> placementBlacklist(TileType type) {
     };
 }
 
-void City::selectForPlacing(sf::Vector2i start, sf::Vector2i end, TileType type) {
+void City::selectForPlacing(Vec2i start, Vec2i end, TileType type) {
     map.clearSelected();
     map.select(start, end, placementBlacklist(type));
 }

@@ -25,8 +25,9 @@ private:
 	sf::Vector2i panningAnchor;
 	float zoomLevel;
 
-	sf::Vector2i selectionStart;
-	sf::Vector2i selectionEnd;
+	/* The selection being dragged, in map tile coordinates */
+	Vec2i selectionStart;
+	Vec2i selectionEnd;
 
 	/* The type of tile chosen for placing */
 	TileType currentTile;
@@ -35,6 +36,9 @@ private:
 	Gui rightClickMenu;       // tile menu: opened with a right click, picks currentTile
 	Gui selectionCostText;    // cost of the selection, shown next to the mouse while dragging
 	Gui infoBar;              // day, funds, population, employment, current tile; along the bottom
+
+	/* The map tile under a window pixel, seen through the camera (gameView) */
+	Vec2i tileAt(sf::Vector2i pixel) const;
 
 	/* Snap gameView's top-left edge to whole screen pixels (avoids dotted seams between tiles) */
 	void alignGameViewToPixels();

@@ -1,4 +1,3 @@
-#include <SFML/System/Vector2.hpp>   // sf::Vector2i / sf::Vector2f only; Map does no drawing
 #include <string>
 #include <map>
 #include <vector>
@@ -49,8 +48,8 @@ void Map::labelRegion(const std::vector<TileType>& whitelist, int start, int lab
 		const int y = pos / width;
 
 		/* The four neighbours: left, down, right, up */
-		const sf::Vector2i neighbours[] = { { x - 1, y }, { x, y + 1 }, { x + 1, y }, { x, y - 1 } };
-		for (const sf::Vector2i n : neighbours) {
+		const Vec2i neighbours[] = { { x - 1, y }, { x, y + 1 }, { x + 1, y }, { x, y - 1 } };
+		for (const Vec2i n : neighbours) {
 			if (n.x < 0 || n.x >= width || n.y < 0 || n.y >= height) continue;
 			Tile& tile = tiles[n.y * width + n.x];
 			if (tile.region != 0 || !isWhitelisted(whitelist, tile.tileType)) continue;
@@ -60,7 +59,7 @@ void Map::labelRegion(const std::vector<TileType>& whitelist, int start, int lab
 	}
 }
 
-void Map::select(sf::Vector2i start, sf::Vector2i end, std::vector<TileType> blacklist) {
+void Map::select(Vec2i start, Vec2i end, std::vector<TileType> blacklist) {
 	// Swap coordinates if necessary
 	if (end.y < start.y) std::swap(start.y, end.y);
 	if (end.x < start.x) std::swap(start.x, end.x);
@@ -167,18 +166,18 @@ bool Map::save(const std::string & filename) {
 	return true;
 }
 
-sf::Vector2f Map::tileToWorld(int x, int y) const {
-	return sf::Vector2f(
+Vec2f Map::tileToWorld(int x, int y) const {
+	return Vec2f{
 		float((x - y) * tileSize + width * tileSize),
-		(x + y) * tileSize * 0.5f);
+		(x + y) * tileSize * 0.5f };
 }
 
-sf::Vector2i Map::worldToTile(sf::Vector2f world) const {
+Vec2i Map::worldToTile(Vec2f world) const {
 	// Inverse of tileToWorld(), offset by half a tile so the result is the tile under the
 	// point rather than the nearest corner. Converting to int truncates towards zero.
 	const double x = world.y / tileSize + world.x / (2 * tileSize) - width * 0.5 - 0.5;
 	const double y = world.y / tileSize - world.x / (2 * tileSize) + width * 0.5 + 0.5;
-	return sf::Vector2i(int(x), int(y));
+	return Vec2i{ int(x), int(y) };
 }
 
 void Map::findConnectedRegions(const std::vector<TileType>& whitelist) {

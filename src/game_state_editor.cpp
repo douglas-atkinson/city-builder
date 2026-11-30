@@ -52,8 +52,8 @@ GameStateEditor::GameStateEditor(Game * game)
 	  guiView(sf::Vector2f(game->window.getSize()) * 0.5f, sf::Vector2f(game->window.getSize())),
 	  panningAnchor(0, 0),
 	  zoomLevel(1.0f),
-	  selectionStart({0, 0}),
-	  selectionEnd({ 0, 0 }),
+	  selectionStart(),
+	  selectionEnd(),
 	  currentTile(TileType::GRASS),
 	  rightClickMenu(sf::Vector2f(196, 16), 2, false, game->stylesheets.at("button"),
 		  tileMenuEntries(game->tileAtlas)),
@@ -71,6 +71,12 @@ GameStateEditor::GameStateEditor(Game * game)
 
 	infoBar.setPosition(sf::Vector2f(0, float(game->window.getSize().y - 16)));
 	infoBar.show();
+}
+
+Vec2i GameStateEditor::tileAt(sf::Vector2i pixel) const {
+	/* Window pixel -> world coordinates through the camera, then -> map tile */
+	const sf::Vector2f world = game->window.mapPixelToCoords(pixel, gameView);
+	return city.map.worldToTile(Vec2f{ world.x, world.y });
 }
 
 void GameStateEditor::alignGameViewToPixels() {
@@ -138,8 +144,7 @@ void GameStateEditor::onMouseMoved(const sf::Event::MouseMoved& mouseMoved) {
 		panningAnchor = mouseMoved.position;
 	}
 	else if (actionState == ActionState::SELECTING) {
-		selectionEnd = city.map.worldToTile(
-			game->window.mapPixelToCoords(mouseMoved.position, gameView));
+		selectionEnd = tileAt(mouseMoved.position);
 		city.selectForPlacing(selectionStart, selectionEnd, currentTile);
 
 		/* Show the cost next to the mouse, highlighted (red) once it reaches the funds */
@@ -179,8 +184,7 @@ void GameStateEditor::onMouseButtonPressed(const sf::Event::MouseButtonPressed& 
 			// Select map tile
 			if (actionState != ActionState::SELECTING) {
 				actionState = ActionState::SELECTING;
-				selectionStart = city.map.worldToTile(
-					game->window.mapPixelToCoords(mousePressed.position, gameView));
+				selectionStart = tileAt(mousePressed.position);
 			}
 		}
 	}

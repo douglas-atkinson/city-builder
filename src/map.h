@@ -1,7 +1,7 @@
 #ifndef MAP_H
 #define MAP_H
 
-#include <SFML/System/Vector2.hpp>   // sf::Vector2i / sf::Vector2f only; Map does no drawing
+#include "vec2.h"   // Map uses no SFML: it holds game data and does no drawing
 
 #include <string>
 #include <map>
@@ -34,7 +34,7 @@ public:
 	int numSelected;
 
 	// Select the tiles within the bounds
-	void select(sf::Vector2i start, sf::Vector2i end, std::vector < TileType> blacklist);
+	void select(Vec2i start, Vec2i end, std::vector<TileType> blacklist);
 
 	// Deselect all tiles
 	void clearSelected();
@@ -49,8 +49,8 @@ public:
 	 * Tile (x, y) is drawn with its top-left corner at tileToWorld(x, y); the map is a
 	 * diamond with tile (0, 0) at the top. worldToTile() is the inverse: it gives the
 	 * tile under a world position (possibly off the map, so callers clamp). */
-	sf::Vector2f tileToWorld(int x, int y) const;
-	sf::Vector2i worldToTile(sf::Vector2f world) const;
+	Vec2f tileToWorld(int x, int y) const;
+	Vec2i worldToTile(Vec2f world) const;
 
 	// Label connected groups of whitelisted tiles: tiles in the same group get the same
 	// Tile::region (1, 2, ...); all other tiles get 0

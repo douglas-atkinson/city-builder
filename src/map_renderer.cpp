@@ -45,7 +45,8 @@ void MapRenderer::update(const Map& map, float dt) {
 			const sf::IntRect frame = clocks.at({ tile.tileType, variant }).bounds;
 
 			/* Taller sprites stick up above the tile: their top-left is (height - 1) tiles higher */
-			const sf::Vector2f topLeft = map.tileToWorld(x, y) - sf::Vector2f(0.0f, float(tileSize * (typeArt.height - 1)));
+			const Vec2f world = map.tileToWorld(x, y);
+			const sf::Vector2f topLeft = sf::Vector2f(world.x, world.y) - sf::Vector2f(0.0f, float(tileSize * (typeArt.height - 1)));
 			const sf::Vector2f size(frame.size);
 			const sf::Vector2f texTopLeft(frame.position);
 			const sf::Color color = map.selected[pos] ? selectedColor : sf::Color::White;
