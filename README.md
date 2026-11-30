@@ -103,7 +103,7 @@ with `-DCITYBUILDER_BUILD_TESTS=OFF`.
 
 | Test group | Checks |
 |------------|--------|
-| `CityTest` | Loading the settings and map; saving every setting in order; a saved city is loaded instead of the supplied one; an empty map is never saved; bulldozing a zone sends its residents back to the pool; a day passes every second; residents move into a zone at most 4 a day; earnings are paid into funds at the start of each month |
+| `CityTest` | Loading the settings and map; saving every setting in order; a saved city is loaded instead of the supplied one; an empty map is never saved; bulldozing a zone sends its residents back to the pool; a day lasts 5 s at normal speed, 10 s slow, 1 s fast; nothing happens while paused; changing speed keeps the progress through the day; the calendar (12 months of 30 days); residents move into a zone one a day; earnings are paid into funds at the start of each month |
 | `PlacingTest` | Flatten clears forest but not water; roads and zones only go on grass, and never on their own type; nothing changes without enough funds; placed roads get directions and a region |
 
 `test_helpers.h` has the shared pieces:
@@ -116,7 +116,8 @@ with `-DCITYBUILDER_BUILD_TESTS=OFF`.
 
 Add a `TEST(...)` or `TEST_F(...)` to one of the files in `tests/`, or add a new `.cpp` file
 there; the build picks it up automatically. Tests that read or write files should derive
-their fixture from `TempFolderTest`. For tests that call `City::update()`, set
+their fixture from `TempFolderTest`. For tests that run the simulation, use
+`advanceDays(city, n)`, which switches the city to fast speed and runs n days. Set
 `birthRate=0` and `deathRate=0` in the test city's settings (as `writeGrassCity()` does), and
 avoid situations that depend on random numbers, so the results are exact.
 
@@ -143,6 +144,9 @@ uses `cmake -E copy_directory_if_different`:
 The game opens on the start screen. Click **Load Game** (or press `Space`) to open the editor
 with the city loaded: your saved city if there is one, otherwise the supplied city (see
 [Saving and loading](#saving-and-loading)).
+
+The editor opens **paused**, so you can look around and plan before time starts. Press
+`Space` to start the clock, and `Space` again whenever you want to stop and think.
 
 The game prints messages to its console window, for example which folder the city was loaded
 from, where it was saved, and any file errors.
@@ -171,8 +175,27 @@ from, where it was saved, and any file errors.
 | Middle mouse button + drag | Pan the map (also closes the menu) |
 | Mouse wheel up | Zoom in (×2) |
 | Mouse wheel down | Zoom out (×2) |
+| `Space` | Pause, or carry on at the speed from before the pause |
+| `1` | Slow speed (also un-pauses) |
+| `2` | Normal speed (also un-pauses) |
+| `3` | Fast speed (also un-pauses) |
 | `Ctrl+S` | Save the city to `saves/` |
 | `Esc` | Quit (does not save) |
+
+You can place tiles, use the menu, pan, zoom, and save while the game is paused. The number
+keys work on the top row and on the number pad. Holding a key down counts as one press.
+
+### Game speed
+
+| Speed | Info bar | One game day | One month |
+|-------|----------|--------------|-----------|
+| Paused | `\|\|` | the clock is stopped | |
+| Slow | `>` | 10 seconds | 5 minutes |
+| Normal | `>>` | 5 seconds | 2½ minutes |
+| Fast | `>>>` | 1 second | 30 seconds |
+
+The calendar has 12 months of 30 days. Changing speed in the middle of a day keeps the
+progress through that day.
 
 **Anywhere**
 
@@ -213,7 +236,7 @@ Along the bottom of the editor, from left to right:
 
 | Entry | Shows |
 |-------|-------|
-| Day | Days since the city started (one day passes every second) |
+| Date and speed | The date on the game calendar and the current speed, e.g. `12 Mar, Year 2  >>` (see [Game speed](#game-speed)) |
 | Funds | Money available for building |
 | Population | Total population (homeless in brackets) |
 | Employment | People who can work (unemployed in brackets) |
@@ -221,15 +244,24 @@ Along the bottom of the editor, from left to right:
 
 ## The city simulation
 
-`City` (`city.h` / `city.cpp`) owns the `Map` and runs the simulation. `City::update()`
-advances one day every second, in three passes over the tiles, which are visited in a random
-order shuffled once when the editor opens:
+`City` (`city.h` / `city.cpp`) owns the `Map` and runs the simulation.
+
+`City::update(dt)` advances game time by `dt` real seconds, at the city's speed (see
+[Game speed](#game-speed)):
+- `setSpeed()` and `getSpeed()` set and read the speed.
+- `date()` gives today's date on the calendar.
+- The city tracks how far through the current day it is, so changing speed keeps that
+  progress.
+
+At the start of each new day it runs the day's simulation, in three passes over the tiles,
+which are visited in a random order shuffled when the city loads:
 
 1. **People and jobs** (`distributePeople()`).
-   - Residential zones take up to 4 people per day from the population pool (the homeless),
-     and their population changes with the birth and death rates.
-   - Commercial and industrial zones hire from the employment pool (the unemployed). Higher
-     taxes make them less likely to hire.
+   - Residential zones take one person per day from the population pool (the homeless), so a
+     zone fills over about 50 days, and their population changes with the birth and death
+     rates.
+   - Commercial and industrial zones hire from the employment pool (the unemployed), up to 4
+     people at a time. Higher taxes make them less likely to hire.
    - Industrial zones also extract resources from the ground. Each tile starts with 255.
 2. **Manufacturing** (`manufacture()`). Industrial zones collect resources from other
    industrial zones in the same road-connected region and turn them into goods.
@@ -237,8 +269,9 @@ order shuffled once when the editor opens:
    depends on the goods they get and on how many residents live in their region.
 
 Zones whose population is at its limit occasionally grow to the next building level, which
-raises the limit (`growZone()`: a 1% chance per day at level 0, less at higher levels). Tax income is added up as `earnings` each day, and every 30 days the
-earnings are added to `funds`. Income comes from three taxes, each 5% by default:
+raises the limit (`growZone()`: a 1% chance per day at level 0, less at higher levels). Tax
+income is added up as `earnings` each day, and on the 1st of each month the earnings are
+added to `funds`. Income comes from three taxes, each 5% by default:
 
 - residential tax on housed residents
 - commercial tax on shop revenue
@@ -254,8 +287,10 @@ results are the same.
 
 The simulation's numbers have names at the top of `city.cpp`, so they are easy to find and
 tune:
-- `daysPerMonth` (30) and `hireChancePercent` (15)
-- `maxPeopleMovingPerDay` (4)
+- `daysPerMonth` (30) and `monthsPerYear` (12)
+- `secondsPerDaySlow` / `Normal` / `Fast` (10, 5, 1)
+- `hireChancePercent` (15)
+- `maxResidentsMovingInPerDay` (1) and `maxWorkersHiredPerDay` (4)
 - `goodsPrice` (100) and `incomePerResident` (15)
 - `zoneGrowthChance`
 - the shop revenue constants
@@ -264,8 +299,12 @@ All random numbers come from one `std::mt19937`, seeded randomly, so every run p
 little differently.
 
 The supplied `city_cfg.dat` starts the city with **$10000** and **500 homeless residents**
-(`populationPool=500`). They move into residential zones as soon as you build some. Change
-the number in the config file to start with a bigger or smaller population.
+(`populationPool=500`). Once the clock is running, they move into residential zones, one per
+zone per day. Change the number in the config file to start with a bigger or smaller
+population.
+
+The info bar shows a population of 0 until the first day has passed, because the population
+is only counted during a day's simulation.
 
 ## City files
 
@@ -646,7 +685,16 @@ can't disturb it.
 
 - More than one save (choose a city name, or a load menu on the start screen)
 - An on-screen "saved" message instead of only the console
-- More HUD: tax controls, a pause / speed control, and messages
-- Immigration, so the population can keep growing after the starting pool is used up
+- Making the game more fun, in this order:
+  1. ~~A slower game clock with pause and speeds~~ (done: see [Game speed](#game-speed))
+  2. Demand and migration: R/C/I demand meters, with people moving in when there are homes
+     and jobs and leaving when there aren't (also fixes the population showing 0 before the
+     first day)
+  3. A real budget: road upkeep, adjustable taxes, a monthly summary, and the risk of going
+     broke
+  4. Information and feedback: tile details on hover, highlighting unconnected zones, and
+     short advice messages
+  5. Better growth rules: zones need road access, desirability (forest and water near homes,
+     not industry), and population milestones that unlock new tiles
 - More tests: the manufacturing and trade passes, and zone growth. These need control over
   the random numbers, for example by letting tests seed the city's generator.
