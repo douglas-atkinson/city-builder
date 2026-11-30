@@ -1,6 +1,9 @@
 #include <SFML/Graphics.hpp>
 #include <cmath>
 #include <string>
+#include <iterator>
+#include <optional>
+#include <vector>
 
 #include "game.h"
 #include "game_state.h"
@@ -25,20 +28,37 @@ static std::string dateText(const GameDate& date) {
 	return std::to_string(date.day) + " " + monthNames[date.month - 1] + ", Year " + std::to_string(date.year);
 }
 
-/* The game speed as shown in the info bar: || paused, then > slow, >> normal, >>> fast */
+/* A whole number with thousands separators, e.g. "12,345" (no sign) */
+static std::string groupedDigits(long long value) {
+	std::string digits = std::to_string(value < 0 ? -value : value);
+	for (int i = int(digits.size()) - 3; i > 0; i -= 3) digits.insert(std::size_t(i), ",");
+	return digits;
+}
+
+/* A count of people or goods, e.g. "1,250" */
+static std::string countText(double amount) {
+	const long long whole = std::llround(amount);
+	return (whole < 0 ? "-" : "") + groupedDigits(whole);
+}
+
 /* Money as shown to the player: "$12,345", "-$1,234", or with a sign: "+$920" */
 static std::string moneyText(double amount, bool showPlus = false) {
 	const long long whole = std::llround(amount);
-	std::string digits = std::to_string(whole < 0 ? -whole : whole);
-	for (int i = int(digits.size()) - 3; i > 0; i -= 3) digits.insert(std::size_t(i), ",");
 	const std::string sign = whole < 0 ? "-" : (showPlus ? "+" : "");
-	return sign + "$" + digits;
+	return sign + "$" + groupedDigits(whole);
 }
+
+/* Population milestones that get an announcement */
+static const double populationMilestones[] = { 1000, 2000, 5000, 10000, 20000, 50000 };
+
+/* How long a milestone announcement shows, in real seconds */
+static constexpr float milestoneSeconds = 8.0f;
 
 static std::string percentText(double rate) {
 	return std::to_string(std::lround(rate * 100.0)) + "%";
 }
 
+/* The game speed as shown in the info bar: || paused, then > slow, >> normal, >>> fast */
 static std::string speedText(GameSpeed speed) {
 	switch (speed) {
 	case GameSpeed::PAUSED: return "||";
@@ -105,12 +125,25 @@ GameStateEditor::GameStateEditor(Game * game)
 		    std::make_pair("upkeep", ""), std::make_pair("result", ""), std::make_pair("this month", "") }),
 	  bankruptMessage(sf::Vector2f(600, 24), 4, false, game->stylesheets.at("button"),
 		  { std::make_pair("BANKRUPT - in debt 3 months in a row. Esc to quit", "") }),
-	  budgetPanelOpen(false) {
+	  budgetPanelOpen(false),
+	  tileInfo(sf::Vector2f(300, 16), 2, false, game->stylesheets.at("button"),
+		  { std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", "") }),
+	  adviceLine(sf::Vector2f(560, 18), 3, false, game->stylesheets.at("button"), { std::make_pair("", "") }),
+	  showProblems(true),
+	  mousePixel(0, 0),
+	  mouseInWindow(false),
+	  nextMilestone(0),
+	  milestoneSecondsLeft(0.0f) {
 
 	infoBar.setPosition(sf::Vector2f(0, float(game->window.getSize().y - 16)));
 	placeDemandMeters(game->window.getSize());
 	budgetPanel.setPosition({ 8.0f, 8.0f });
 	placeBankruptMessage(game->window.getSize());
+	placeAdviceLine(game->window.getSize());
+
+	/* Only announce milestones the city hasn't passed yet (e.g. when loading a big city) */
+	while (nextMilestone < std::size(populationMilestones) && city.population >= populationMilestones[nextMilestone])
+		++nextMilestone;
 	infoBar.show();
 
 	/* Start paused, so the player can look around and plan before time starts */
@@ -120,6 +153,106 @@ GameStateEditor::GameStateEditor(Game * game)
 void GameStateEditor::placeDemandMeters(sf::Vector2u windowSize) {
 	const sf::Vector2f size = demandMeters.getSize();
 	demandMeters.setPosition({ float(windowSize.x) - size.x - 4.0f, float(windowSize.y) - 16.0f - size.y - 4.0f });
+}
+
+void GameStateEditor::placeAdviceLine(sf::Vector2u windowSize) {
+	const sf::Vector2f size = adviceLine.getSize();
+	adviceLine.setPosition({ (float(windowSize.x) - size.x) * 0.5f, float(windowSize.y) - 16.0f - size.y - 6.0f });
+}
+
+/* The name of a tile type as shown in the tile info */
+static std::string tileInfoName(TileType type) {
+	switch (type) {
+	case TileType::GRASS:       return "Grass";
+	case TileType::FOREST:      return "Forest";
+	case TileType::WATER:       return "Water";
+	case TileType::RESIDENTIAL: return "Residential zone";
+	case TileType::COMMERCIAL:  return "Commercial zone";
+	case TileType::INDUSTRIAL:  return "Industrial zone";
+	case TileType::ROAD:        return "Road";
+	default:                    return "Empty";
+	}
+}
+
+void GameStateEditor::updateTileInfo() {
+	/* Only while the mouse is just pointing at the map */
+	const bool pointing = mouseInWindow && actionState == ActionState::NONE && !rightClickMenu.visible;
+	const Vec2i at = tileAt(mousePixel);
+	const Map& map = city.map;
+	if (!pointing || at.x < 0 || at.y < 0 || at.x >= map.width || at.y >= map.height) {
+		tileInfo.hide();
+		return;
+	}
+
+	const Tile& tile = map.tiles[std::size_t(at.y) * map.width + at.x];
+	std::vector<std::string> lines;
+	const bool isZone = tile.tileType == TileType::RESIDENTIAL || tile.tileType == TileType::COMMERCIAL ||
+		tile.tileType == TileType::INDUSTRIAL;
+	if (isZone) {
+		const double room = double(tile.maxPopPerLevel) * (tile.tileVariant + 1);
+		lines.push_back(tileInfoName(tile.tileType) + ", level " + std::to_string(tile.tileVariant + 1));
+		lines.push_back(std::string(tile.tileType == TileType::RESIDENTIAL ? "Residents " : "Workers ") +
+			countText(tile.population) + " / " + countText(room));
+		if (tile.tileType == TileType::COMMERCIAL)
+			lines.push_back("Customers in reach " + countText(city.regionInfo(tile.region).residents));
+		if (tile.tileType == TileType::INDUSTRIAL)
+			lines.push_back("Goods " + countText(tile.storedGoods) + ", resources left " +
+				countText(city.resourcesLeft(at.x, at.y)) + " / 255");
+
+		const int problems = city.zoneProblems(at.x, at.y);
+		if (problems & ZoneProblem::NoGoods)      lines.push_back("! No goods: connect it to industry");
+		if (problems & ZoneProblem::FewCustomers) lines.push_back("! Few customers: connect it to homes");
+		if (problems & ZoneProblem::NoShops)      lines.push_back("! Goods unsold: connect it to shops");
+		if (problems & ZoneProblem::NoResources)  lines.push_back("! Resources used up: build industry elsewhere");
+	}
+	else {
+		lines.push_back(tileInfoName(tile.tileType));
+	}
+
+	const int count = std::min(int(lines.size()), int(tileInfo.entries.size()));
+	for (int i = 0; i < count; ++i) tileInfo.setEntryText(i, lines[std::size_t(i)]);
+	tileInfo.setVisibleEntries(count);
+
+	/* Next to the mouse, kept inside the window */
+	const sf::Vector2u window = game->window.getSize();
+	const sf::Vector2f size = tileInfo.getSize();
+	sf::Vector2f pos = sf::Vector2f(mousePixel) + sf::Vector2f(16, 20);
+	if (pos.x + size.x > float(window.x)) pos.x = float(mousePixel.x) - size.x - 8.0f;
+	if (pos.y + size.y > float(window.y) - 16.0f) pos.y = float(mousePixel.y) - size.y - 8.0f;
+	tileInfo.setPosition(pos);
+	tileInfo.show();
+}
+
+void GameStateEditor::updateMilestones(float dt) {
+	if (milestoneSecondsLeft > 0.0f) milestoneSecondsLeft -= dt;
+	if (nextMilestone < std::size(populationMilestones) && city.population >= populationMilestones[nextMilestone]) {
+		milestoneText = "Population " + countText(populationMilestones[nextMilestone]) + "! Your city is growing.";
+		milestoneSecondsLeft = milestoneSeconds;
+		++nextMilestone;
+	}
+}
+
+std::string GameStateEditor::currentAdvice() {
+	if (city.isBankrupt()) return "";   // the bankrupt message says it all
+	if (city.getMonthsInDebt() > 0) return "In debt! Raise taxes with + or bulldoze roads you don't need";
+	if (city.day == 0 && city.getSpeed() == GameSpeed::PAUSED)
+		return "Paused: build your town, then press Space to start the clock";
+	if (milestoneSecondsLeft > 0.0f) return milestoneText;
+
+	/* What the city is short of most */
+	const Demand demand = city.getDemand();
+	if (demand.residential > 0.5 && city.getHomeless() >= 20) return "People are homeless: build residential zones";
+	if (demand.industrial > 0.5 && city.getUnemployed() >= 20) return "People need jobs: build industrial zones";
+	if (demand.commercial > 0.5) return "Residents want shops: build commercial zones";
+
+	/* Zones with problems (they are tinted red) */
+	const ProblemCounts problems = city.getProblemCounts();
+	auto tiles = [](int count, const char* what) { return std::to_string(count) + " " + what + (count == 1 ? "" : "s"); };
+	if (problems.noGoods > 0)      return tiles(problems.noGoods, "shop tile") + " without goods: connect to industry";
+	if (problems.noShops > 0)      return tiles(problems.noShops, "industrial tile") + " can't sell: connect to shops";
+	if (problems.noResources > 0)  return tiles(problems.noResources, "industrial tile") + " used up: build industry elsewhere";
+	if (problems.fewCustomers > 0) return tiles(problems.fewCustomers, "shop tile") + " need customers: connect homes";
+	return "";
 }
 
 void GameStateEditor::placeBankruptMessage(sf::Vector2u windowSize) {
@@ -200,7 +333,9 @@ void GameStateEditor::draw() const {
 	game->window.draw(infoBar);
 	game->window.draw(demandMeters);
 	game->window.draw(budgetPanel);
+	game->window.draw(adviceLine);
 	game->window.draw(bankruptMessage);
+	game->window.draw(tileInfo);   // last: the tooltip goes on top of everything
 	game->window.draw(rightClickMenu);
 	game->window.draw(selectionCostText);
 }
@@ -210,7 +345,7 @@ void GameStateEditor::update(const float dt) {
 
 	/* After everything that can change the map this frame (placing in handleInput(), zone
 	 * growth in city.update()), so the renderer shows the map as it is now */
-	mapRenderer.update(city.map, dt);
+	mapRenderer.update(city.map, dt, showProblems ? &city.getProblemFlags() : nullptr);
 
 	/* After handleInput(), which does every resize, pan, and zoom */
 	alignGameViewToPixels();
@@ -229,6 +364,13 @@ void GameStateEditor::update(const float dt) {
 
 	const Demand demand = city.getDemand();
 	demandMeters.setValues(demand.residential, demand.commercial, demand.industrial);
+
+	updateMilestones(dt);
+	const std::string advice = currentAdvice();
+	adviceLine.setEntryText(0, advice);
+	if (advice.empty()) adviceLine.hide(); else adviceLine.show();
+
+	updateTileInfo();
 }
 
 void GameStateEditor::handleInput() {
@@ -240,10 +382,14 @@ void GameStateEditor::handleInput() {
 		else if (event->is<sf::Event::Closed>())                                               game->window.close();
 		else if (const auto* resized = event->getIf<sf::Event::Resized>())                     onResized(*resized);
 		else if (const auto* key = event->getIf<sf::Event::KeyPressed>())                      onKeyPressed(*key);
+		else if (event->is<sf::Event::MouseLeft>())                                            mouseInWindow = false;
 	}
 }
 
 void GameStateEditor::onMouseMoved(const sf::Event::MouseMoved& mouseMoved) {
+	mousePixel = mouseMoved.position;
+	mouseInWindow = true;
+
 	if (actionState == ActionState::PANNING) {
 		sf::Vector2f pos = sf::Vector2f(mouseMoved.position - panningAnchor);
 		gameView.move(-1.0f * pos * zoomLevel);
@@ -354,6 +500,7 @@ void GameStateEditor::onResized(const sf::Event::Resized& resized) {
 	infoBar.setPosition(sf::Vector2f(0, float(resized.size.y) - 16));
 	placeDemandMeters(resized.size);
 	placeBankruptMessage(resized.size);
+	placeAdviceLine(resized.size);
 }
 
 void GameStateEditor::onKeyPressed(const sf::Event::KeyPressed& key) {
@@ -381,4 +528,6 @@ void GameStateEditor::onKeyPressed(const sf::Event::KeyPressed& key) {
 	else if (key.code == sf::Keyboard::Key::Hyphen || key.code == sf::Keyboard::Key::Subtract) city.changeTaxRate(-0.01);
 	/* B: show or hide the budget panel */
 	else if (key.code == sf::Keyboard::Key::B) budgetPanelOpen = !budgetPanelOpen;
+	/* P: show or hide the red tint on zones with problems */
+	else if (key.code == sf::Keyboard::Key::P) showProblems = !showProblems;
 }

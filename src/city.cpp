@@ -278,6 +278,7 @@ void City::update(float dt) {
     monthIndustrialIncome += revenue.industrial * industrialTax;
 
     updateDemand();
+    updateProblems();
 }
 
 City::Occupancy City::occupancy() const {
@@ -349,6 +350,66 @@ void City::updateDemand() {
 
 Demand City::getDemand() const {
     return demand;
+}
+
+void City::updateProblems() {
+    /* What each region contains */
+    regions.assign(std::max(map.numRegions, 1), RegionInfo{});
+    for (const Tile& tile : map.tiles) {
+        if (tile.region <= 0 || tile.region >= int(regions.size())) continue;
+        RegionInfo& region = regions[tile.region];
+        if (tile.tileType == TileType::RESIDENTIAL) region.residents += tile.population;
+        else if (tile.tileType == TileType::COMMERCIAL) ++region.shops;
+        else if (tile.tileType == TileType::INDUSTRIAL) ++region.industry;
+    }
+
+    /* Each zone's problems */
+    problemFlags.assign(map.tiles.size(), ZoneProblem::None);
+    for (std::size_t pos = 0; pos < map.tiles.size(); ++pos) {
+        const Tile& tile = map.tiles[pos];
+        const RegionInfo region = regionInfo(tile.region);
+        int& flags = problemFlags[pos];
+        if (tile.tileType == TileType::COMMERCIAL) {
+            if (region.industry == 0) flags |= ZoneProblem::NoGoods;
+            if (region.residents < customersPerShop) flags |= ZoneProblem::FewCustomers;
+        }
+        else if (tile.tileType == TileType::INDUSTRIAL) {
+            if (region.shops == 0) flags |= ZoneProblem::NoShops;
+            if (pos < map.resources.size() && map.resources[pos] <= 0) flags |= ZoneProblem::NoResources;
+        }
+    }
+}
+
+int City::zoneProblems(int x, int y) const {
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return ZoneProblem::None;
+    const std::size_t pos = std::size_t(y) * map.width + x;
+    return pos < problemFlags.size() ? problemFlags[pos] : ZoneProblem::None;
+}
+
+const std::vector<int>& City::getProblemFlags() const {
+    return problemFlags;
+}
+
+ProblemCounts City::getProblemCounts() const {
+    ProblemCounts counts;
+    for (const int flags : problemFlags) {
+        if (flags & ZoneProblem::NoGoods) ++counts.noGoods;
+        if (flags & ZoneProblem::FewCustomers) ++counts.fewCustomers;
+        if (flags & ZoneProblem::NoShops) ++counts.noShops;
+        if (flags & ZoneProblem::NoResources) ++counts.noResources;
+    }
+    return counts;
+}
+
+RegionInfo City::regionInfo(int region) const {
+    if (region <= 0 || region >= int(regions.size())) return RegionInfo{};
+    return regions[region];
+}
+
+int City::resourcesLeft(int x, int y) const {
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return 0;
+    const std::size_t pos = std::size_t(y) * map.width + x;
+    return pos < map.resources.size() ? map.resources[pos] : 0;
 }
 
 void City::payMonth() {
@@ -616,6 +677,7 @@ void City::tileChanged() {
             TileType::COMMERCIAL, TileType::INDUSTRIAL
         });
     updateDemand();   // so the R/C/I meters respond to building straight away, even when paused
+    updateProblems();
 }
 
 double City::getHomeless() const {

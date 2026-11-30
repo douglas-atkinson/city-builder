@@ -458,3 +458,58 @@ TEST_F(DebtTest, PayingOffTheDebtResetsTheCount) {
 	advanceDays(city, 30);
 	EXPECT_EQ(city.getMonthsInDebt(), 0);
 }
+
+/* --- Problems --- */
+
+TEST_F(CityTest, AShopWithoutIndustryOrCustomersHasProblems) {
+	writeGrassCity("funds=10000\n");
+	City city("city", 8, atlas);
+	place(city, 2, 2, TileType::COMMERCIAL);   // alone: nothing connected
+	const int problems = city.zoneProblems(2, 2);
+	EXPECT_TRUE(problems & ZoneProblem::NoGoods);
+	EXPECT_TRUE(problems & ZoneProblem::FewCustomers);
+	EXPECT_EQ(city.getProblemCounts().noGoods, 1);
+	EXPECT_EQ(city.getProblemFlags()[2 * 8 + 2], problems);
+}
+
+TEST_F(CityTest, ConnectingIndustryAndHomesSolvesAShopsProblems) {
+	writeGrassCity("funds=10000\n");
+	City city("city", 8, atlas);
+	place(city, 2, 2, TileType::COMMERCIAL);
+	place(city, 3, 2, TileType::INDUSTRIAL);    // next to it: the same region
+	EXPECT_FALSE(city.zoneProblems(2, 2) & ZoneProblem::NoGoods);
+	EXPECT_FALSE(city.zoneProblems(3, 2) & ZoneProblem::NoShops);
+	EXPECT_TRUE(city.zoneProblems(2, 2) & ZoneProblem::FewCustomers);
+
+	place(city, 1, 2, TileType::RESIDENTIAL);   // homes in the same region...
+	place(city, 1, 3, TileType::RESIDENTIAL);
+	tileAt(city.map, 1, 2).population = 50;     // ...with 100 residents (50 is a zone's limit at level 1)
+	tileAt(city.map, 1, 3).population = 50;
+	advanceDays(city, 1);                       // problems are recalculated each day
+	EXPECT_DOUBLE_EQ(city.regionInfo(tileAt(city.map, 2, 2).region).residents, 100);
+	EXPECT_EQ(city.zoneProblems(2, 2), ZoneProblem::None);
+}
+
+TEST_F(CityTest, IndustryWithoutShopsOrResourcesHasProblems) {
+	writeGrassCity("funds=10000\n");
+	City city("city", 8, atlas);
+	place(city, 5, 5, TileType::INDUSTRIAL);
+	EXPECT_EQ(city.zoneProblems(5, 5), ZoneProblem::NoShops);
+	EXPECT_EQ(city.resourcesLeft(5, 5), 255);
+
+	city.map.resources[5 * 8 + 5] = 0;          // used up
+	advanceDays(city, 1);
+	EXPECT_EQ(city.zoneProblems(5, 5), ZoneProblem::NoShops | ZoneProblem::NoResources);
+	EXPECT_EQ(city.getProblemCounts().noResources, 1);
+}
+
+TEST_F(CityTest, GrassHomesAndRoadsHaveNoProblems) {
+	writeGrassCity("funds=10000\n");
+	City city("city", 8, atlas);
+	place(city, 1, 1, TileType::RESIDENTIAL);
+	place(city, 2, 1, TileType::ROAD);
+	EXPECT_EQ(city.zoneProblems(0, 0), ZoneProblem::None);
+	EXPECT_EQ(city.zoneProblems(1, 1), ZoneProblem::None);
+	EXPECT_EQ(city.zoneProblems(2, 1), ZoneProblem::None);
+	EXPECT_EQ(city.zoneProblems(-1, 99), ZoneProblem::None);   // off the map
+}

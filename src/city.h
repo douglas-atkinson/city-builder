@@ -21,6 +21,30 @@ struct Demand {
 	double industrial = 0;    // unemployed workers, minus free jobs
 };
 
+/* Problems a zone can have, as bit flags (a tile's problems are these values or'ed together) */
+namespace ZoneProblem {
+	constexpr int None = 0;
+	constexpr int NoGoods = 1;        // a shop with no industry in its region: nothing to sell
+	constexpr int FewCustomers = 2;   // a shop with fewer than 100 residents in its region
+	constexpr int NoShops = 4;        // industry with no shops in its region: its goods can't be sold
+	constexpr int NoResources = 8;    // industry that has used up the resources in its ground
+}
+
+/* How many zones have each problem */
+struct ProblemCounts {
+	int noGoods = 0;
+	int fewCustomers = 0;
+	int noShops = 0;
+	int noResources = 0;
+};
+
+/* What a connected region (see Tile::region) contains */
+struct RegionInfo {
+	double residents = 0;   // living in its residential zones
+	int shops = 0;          // commercial zone tiles
+	int industry = 0;       // industrial zone tiles
+};
+
 /* A month's money: taxes that came in, and upkeep that went out */
 struct Budget {
 	double residentialIncome = 0;   // residential tax
@@ -121,6 +145,12 @@ private:
 	void removeResidents(double count);
 
 	void updateDemand();
+
+	/* Each region's contents, and each tile's problems (ZoneProblem flags); recalculated each
+	 * day and whenever tiles change */
+	std::vector<RegionInfo> regions;
+	std::vector<int> problemFlags;
+	void updateProblems();
 
 	// Move up to maxMoving people from pool into tile (if it has room), apply the rate of
 	// births minus deaths to the tile, and move anyone over its limit back to the pool
@@ -240,6 +270,23 @@ public:
 
 	// In debt at the end of 3 months in a row: time stops for good
 	bool isBankrupt() const;
+
+	/* --- Problems (for the tile info, the red highlighting, and the advice) --- */
+
+	// The problems of the tile at (x, y): ZoneProblem flags, 0 if none (or off the map)
+	int zoneProblems(int x, int y) const;
+
+	// Every tile's problems, by tile index (y * width + x)
+	const std::vector<int>& getProblemFlags() const;
+
+	// How many zone tiles have each problem
+	ProblemCounts getProblemCounts() const;
+
+	// What the region with this label contains (an empty RegionInfo for region 0 or unknown)
+	RegionInfo regionInfo(int region) const;
+
+	// Resources left in the ground under the tile at (x, y)
+	int resourcesLeft(int x, int y) const;
 };
 
 

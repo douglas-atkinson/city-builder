@@ -20,7 +20,7 @@ GuiEntry::GuiEntry(const std::string& message, sf::RectangleShape shape, sf::Tex
 Gui::Gui(sf::Vector2f dimensions, int padding, bool horizontal, const GuiStyle& style,
 	std::vector<std::pair<std::string, std::string>> entryLabels)
 	: horizontal(horizontal), style(style), dimensions(dimensions),
-	padding(padding), visible(false) {
+	padding(padding), visible(false), visibleEntries(int(entryLabels.size())) {
 	
 	// Construct the background shape
 	sf::RectangleShape shape;
@@ -57,7 +57,11 @@ void Gui::layoutEntries() {
 }
 
 sf::Vector2f Gui::getSize() const {
-	return sf::Vector2f(dimensions.x, dimensions.y * entries.size());
+	return sf::Vector2f(dimensions.x, dimensions.y * visibleEntries);
+}
+
+void Gui::setVisibleEntries(int count) {
+	visibleEntries = std::clamp(count, 0, int(entries.size()));
 }
 
 int Gui::getEntry(const sf::Vector2f mousePos) const
@@ -100,9 +104,9 @@ void Gui::draw(sf::RenderTarget & target, sf::RenderStates states) const {
 
 	// Draw each entry of the menu, moved by the Gui's position and origin
 	states.transform *= getTransform();
-	for (const auto& entry : entries) {
-		target.draw(entry.shape, states);
-		target.draw(entry.text, states);
+	for (int i = 0; i < visibleEntries; ++i) {
+		target.draw(entries[i].shape, states);
+		target.draw(entries[i].text, states);
 	}
 }
 

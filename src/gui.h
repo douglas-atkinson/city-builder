@@ -61,6 +61,9 @@ public:
 	std::vector<GuiEntry> entries;
 	bool visible;
 
+	/* Only the first this many entries are drawn and counted in getSize() (all by default) */
+	int visibleEntries;
+
 	Gui(sf::Vector2f dimensions, int padding, bool horizontal,
 		const GuiStyle& style, std::vector<std::pair<std::string, std::string>> entryLabels);
 
@@ -82,6 +85,9 @@ public:
 	void show();
 
 	void hide();
+
+	// Draw only the first count entries (e.g. a tooltip with fewer lines this time)
+	void setVisibleEntries(int count);
 
 	// Highlights an entry of the menu (-1 = none)
 	void highlight(const int entry);

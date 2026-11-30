@@ -6,6 +6,9 @@
 /* Colour multiplied into selected tiles (shades them grey) */
 static const sf::Color selectedColor(0x7d, 0x7d, 0x7d);
 
+/* Colour of the see-through diamond over the ground of a tile with a problem */
+static const sf::Color problemColor(0xff, 0x20, 0x20, 0x90);
+
 MapRenderer::MapRenderer(const TileArtAtlas& tileArt, int tileSize)
 	: tileSize(tileSize)
 {
@@ -22,13 +25,14 @@ MapRenderer::MapRenderer(const TileArtAtlas& tileArt, int tileSize)
 	}
 }
 
-void MapRenderer::update(const Map& map, float dt) {
+void MapRenderer::update(const Map& map, float dt, const std::vector<int>* problems) {
 	/* Advance every animation clock */
 	for (auto& [key, clock] : clocks) clock.update(dt);
 
 	for (auto& [type, vertices] : flatVertices) vertices.clear();
 	tallVertices.clear();
 	tallRuns.clear();
+	problemVertices.clear();
 
 	/* Back to front: row by row, the order the tiles were always drawn in */
 	for (int y = 0; y < map.height; ++y) {
@@ -50,6 +54,17 @@ void MapRenderer::update(const Map& map, float dt) {
 			const sf::Vector2f size(frame.size);
 			const sf::Vector2f texTopLeft(frame.position);
 			const sf::Color color = map.selected[pos] ? selectedColor : sf::Color::White;
+
+			/* A problem: a red diamond over the tile's ground (its footprint) */
+			if (problems && std::size_t(pos) < problems->size() && (*problems)[pos] != 0) {
+				const Vec2f corner = map.tileToWorld(x, y);
+				const float w = float(tileSize * 2), h = float(tileSize);
+				const sf::Vertex left{ { corner.x, corner.y + h * 0.5f }, problemColor };
+				const sf::Vertex top{ { corner.x + w * 0.5f, corner.y }, problemColor };
+				const sf::Vertex right{ { corner.x + w, corner.y + h * 0.5f }, problemColor };
+				const sf::Vertex bottom{ { corner.x + w * 0.5f, corner.y + h }, problemColor };
+				problemVertices.insert(problemVertices.end(), { left, top, right, left, right, bottom });
+			}
 
 			/* Same two triangles as an sf::Sprite: (top-left, bottom-left, top-right), (bottom-left, top-right, bottom-right) */
 			const sf::Vertex tl{ topLeft,                           color, texTopLeft };
@@ -81,5 +96,9 @@ void MapRenderer::draw(sf::RenderTarget& target, sf::RenderStates states) const 
 	for (const Run& run : tallRuns) {
 		states.texture = run.texture;
 		target.draw(tallVertices.data() + run.first, run.count, sf::PrimitiveType::Triangles, states);
+	}
+	if (!problemVertices.empty()) {
+		states.texture = nullptr;
+		target.draw(problemVertices.data(), problemVertices.size(), sf::PrimitiveType::Triangles, states);
 	}
 }

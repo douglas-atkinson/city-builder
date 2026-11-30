@@ -68,13 +68,16 @@ private:
 	std::map<TileType, std::vector<sf::Vertex>> flatVertices;   // one batch per flat tile type
 	std::vector<sf::Vertex> tallVertices;                       // buildings, back to front
 	std::vector<Run> tallRuns;
+	std::vector<sf::Vertex> problemVertices;                    // red diamonds, drawn last
 
 public:
 	MapRenderer(const TileArtAtlas& tileArt, int tileSize);
 
-	/* Advance the animations by dt and rebuild the vertex arrays from the map
-	 * (tile types and variants, and which tiles are selected) */
-	void update(const Map& map, float dt);
+	/* Advance the animations by dt and rebuild the vertex arrays from the map (tile types and
+	 * variants, and which tiles are selected). If problems is given (one value per tile, as
+	 * City::getProblemFlags()), tiles with a non-zero value get a see-through red diamond over
+	 * their ground (a colour tint would not show on every sprite, e.g. blue shops). */
+	void update(const Map& map, float dt, const std::vector<int>* problems = nullptr);
 
 	/* Draw the map as of the last update(), in world coordinates */
 	void draw(sf::RenderTarget& target, sf::RenderStates states) const override;

@@ -46,6 +46,21 @@ private:
 	/* Whether the player has the budget panel open (it also opens by itself while in debt) */
 	bool budgetPanelOpen;
 
+	Gui tileInfo;      // tooltip about the tile under the mouse (up to 5 lines)
+	Gui adviceLine;    // one line of advice, centred just above the info bar
+
+	/* Problem zones are tinted red while this is on (P switches it) */
+	bool showProblems;
+
+	/* Where the mouse is (window pixels), and whether it is over the window */
+	sf::Vector2i mousePixel;
+	bool mouseInWindow;
+
+	/* Population milestones: the next one to announce, and the announcement showing now */
+	std::size_t nextMilestone;
+	std::string milestoneText;
+	float milestoneSecondsLeft;
+
 	/* Put the demand meters at the bottom right, just above the info bar */
 	void placeDemandMeters(sf::Vector2u windowSize);
 
@@ -54,6 +69,14 @@ private:
 
 	/* Fill in the budget panel from the city */
 	void updateBudgetPanel();
+
+	/* Fill in and place the tooltip for the tile under the mouse (or hide it) */
+	void updateTileInfo();
+
+	/* The most useful piece of advice right now ("" if none), and announce milestones */
+	std::string currentAdvice();
+	void updateMilestones(float dt);
+	void placeAdviceLine(sf::Vector2u windowSize);
 
 	/* The map tile under a window pixel, seen through the camera (gameView) */
 	Vec2i tileAt(sf::Vector2i pixel) const;
