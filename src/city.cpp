@@ -9,6 +9,8 @@
 #include <random>
 #include <iomanip>
 #include <filesystem>
+#include <type_traits>
+#include <variant>
 
 #include "city.h"
 #include "tile.h"
@@ -39,6 +41,24 @@ City::City(std::string cityName, int tileSize, const TileAtlas& tileAtlas)
     load(cityName, tileAtlas);
 }
 
+const std::vector<City::Setting>& City::settings() {
+    static const std::vector<Setting> table = {
+        { "day",            &City::day },
+        { "populationPool", &City::populationPool },
+        { "employmentPool", &City::employmentPool },
+        { "population",     &City::population },
+        { "employable",     &City::employable },
+        { "birthRate",      &City::birthRate },
+        { "deathRate",      &City::deathRate },
+        { "residentialTax", &City::residentialTax },
+        { "commercialTax",  &City::commercialTax },
+        { "industrialTax",  &City::industrialTax },
+        { "funds",          &City::funds },
+        { "earnings",       &City::earnings },
+    };
+    return table;
+}
+
 void City::load(std::string cityName, const TileAtlas& tileAtlas) {
     this->tileAtlas = &tileAtlas;
 
@@ -62,20 +82,19 @@ void City::load(std::string cityName, const TileAtlas& tileAtlas) {
         if (std::getline(lineStream, key, '=')) {
             std::string value;
             if (std::getline(lineStream, value)) {
-                if (key == "width")                  width = std::stoi(value);
-                else if (key == "height")            height = std::stoi(value);
-                else if (key == "day")               this->day = std::stoi(value);
-                else if (key == "populationPool")    this->populationPool = std::stod(value);
-                else if (key == "employmentPool")    this->employmentPool = std::stod(value);
-                else if (key == "population")        this->population = std::stod(value);
-                else if (key == "employable")        this->employable = std::stod(value);
-                else if (key == "birthRate")         this->birthRate = std::stod(value);
-                else if (key == "deathRate")         this->deathRate = std::stod(value);
-                else if (key == "residentialTax")    this->residentialTax = std::stod(value);
-                else if (key == "commercialTax")     this->commercialTax = std::stod(value);
-                else if (key == "industrialTax")     this->industrialTax = std::stod(value);
-                else if (key == "funds")             this->funds = std::stod(value);
-                else if (key == "earnings")          this->earnings = std::stod(value);
+                if (key == "width")       width = std::stoi(value);
+                else if (key == "height") height = std::stoi(value);
+                else {
+                    /* Any other known key sets its member; unknown keys are ignored */
+                    for (const Setting& setting : settings()) {
+                        if (key != setting.key) continue;
+                        std::visit([&](auto member) {
+                            if constexpr (std::is_same_v<decltype(member), int City::*>) this->*member = std::stoi(value);
+                            else                                                          this->*member = std::stod(value);
+                        }, setting.member);
+                        break;
+                    }
+                }
             }
             else {
                 std::cerr << "Error, no value for key " << key << std::endl;
@@ -115,18 +134,9 @@ bool City::save(std::string cityName) {
 
     outputFile << "width=" << this->map.width << std::endl;
     outputFile << "height=" << this->map.height << std::endl;
-    outputFile << "day=" << this->day << std::endl;
-    outputFile << "populationPool=" << this->populationPool << std::endl;
-    outputFile << "employmentPool=" << this->employmentPool << std::endl;
-    outputFile << "population=" << this->population << std::endl;
-    outputFile << "employable=" << this->employable << std::endl;
-    outputFile << "birthRate=" << this->birthRate << std::endl;
-    outputFile << "deathRate=" << this->deathRate << std::endl;
-    outputFile << "residentialTax=" << this->residentialTax << std::endl;
-    outputFile << "commercialTax=" << this->commercialTax << std::endl;
-    outputFile << "industrialTax=" << this->industrialTax << std::endl;
-    outputFile << "funds=" << this->funds << std::endl;
-    outputFile << "earnings=" << this->earnings << std::endl;
+    for (const Setting& setting : settings()) {
+        std::visit([&](auto member) { outputFile << setting.key << "=" << this->*member << std::endl; }, setting.member);
+    }
 
     outputFile.close();
     if (!outputFile) {

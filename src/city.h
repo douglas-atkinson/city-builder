@@ -4,6 +4,8 @@
 #include <vector>
 #include <random>
 #include <map>
+#include <string>
+#include <variant>
 
 #include "map.h"
 
@@ -34,6 +36,17 @@ private:
 	const TileAtlas* tileAtlas;
 
 	double distributePool(double& pool, Tile& tile, double rate);
+
+	/* A value in the settings file (<city>_cfg.dat): its key, and the member it is read
+	 * into by load() and written from by save() */
+	struct Setting {
+		const char* key;
+		std::variant<int City::*, double City::*> member;
+	};
+
+	/* Every setting in the file apart from width and height (which describe the map and
+	 * are handled separately), in the order save() writes them. To add a setting, add it here. */
+	static const std::vector<Setting>& settings();
 
 public:
 	Map map;
