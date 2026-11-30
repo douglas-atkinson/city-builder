@@ -40,9 +40,20 @@ private:
 	Gui selectionCostText;    // cost of the selection, shown next to the mouse while dragging
 	Gui infoBar;              // day, funds, population, employment, current tile; along the bottom
 	DemandMeters demandMeters;   // R/C/I demand bars, at the right just above the info bar
+	Gui budgetPanel;             // tax rate and last month's budget, top left (B shows / hides it)
+	Gui bankruptMessage;         // shown in the middle of the window once the city is bankrupt
+
+	/* Whether the player has the budget panel open (it also opens by itself while in debt) */
+	bool budgetPanelOpen;
 
 	/* Put the demand meters at the bottom right, just above the info bar */
 	void placeDemandMeters(sf::Vector2u windowSize);
+
+	/* Put the bankrupt message in the middle of the window */
+	void placeBankruptMessage(sf::Vector2u windowSize);
+
+	/* Fill in the budget panel from the city */
+	void updateBudgetPanel();
 
 	/* The map tile under a window pixel, seen through the camera (gameView) */
 	Vec2i tileAt(sf::Vector2i pixel) const;

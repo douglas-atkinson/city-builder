@@ -59,7 +59,7 @@ TEST_F(CityTest, LoadsTheSettingsAndTheMap) {
 TEST_F(CityTest, SavesEverySettingInOrder) {
 	writeGrassCity("day=17\npopulationPool=777.125\nemploymentPool=12.5\npopulation=1000.0625\n"
 		"employable=480.75\nresidentialTax=0.07\ncommercialTax=0.04\nindustrialTax=0.11\n"
-		"funds=123456.789\nearnings=-42.5\n");
+		"funds=123456.789\nresidentialIncome=42.5\ncommercialIncome=7.25\nindustrialIncome=3\nmonthsInDebt=1\n");
 	City city("city", 8, atlas);
 	ASSERT_TRUE(city.save("city"));
 
@@ -68,7 +68,7 @@ TEST_F(CityTest, SavesEverySettingInOrder) {
 		"population=1000.0625\nemployable=480.75\nbirthRate=0\ndeathRate=0\n"
 		"baseArrivals=0\njobAttraction=0\nhomelessLeaveRate=0\nunemployedLeaveRate=0\n"
 		"residentialTax=0.07\ncommercialTax=0.04\nindustrialTax=0.11\n"
-		"funds=123456.789\nearnings=-42.5\n");
+		"funds=123456.789\nresidentialIncome=42.5\ncommercialIncome=7.25\nindustrialIncome=3\nmonthsInDebt=1\n");
 	EXPECT_EQ(std::filesystem::file_size("saves/city_map.dat"), 64u * 24u);
 }
 
@@ -247,21 +247,6 @@ TEST_F(CityTest, ResidentsMoveIntoAZoneOneADay) {
 	}
 }
 
-TEST_F(CityTest, EarningsArePaidIntoFundsAtTheStartOfEachMonth) {
-	writeGrassCity("funds=10000\npopulationPool=10\n");
-	City city("city", 8, atlas);
-	city.selectForPlacing(Vec2i{ 1, 1 }, Vec2i{ 1, 1 }, TileType::RESIDENTIAL);
-	ASSERT_TRUE(city.placeOnSelection(TileType::RESIDENTIAL));   // funds 9700
-
-	advanceDays(city, 29);                // 30 Jan: all 10 have moved in by now
-	EXPECT_DOUBLE_EQ(city.funds, 9700);   // nothing paid yet
-
-	/* 10 housed residents x 15 income x 5% residential tax = 7.5 a day */
-	EXPECT_DOUBLE_EQ(city.earnings, 7.5);
-	advanceDays(city, 1);                 // 1 Feb: the month's earnings are paid
-	EXPECT_EQ(city.day, 30);
-	EXPECT_DOUBLE_EQ(city.funds, 9700 + 7.5);
-}
 
 /* --- Totals when a city loads --- */
 
@@ -360,4 +345,116 @@ TEST_F(CityTest, NobodyArrivesWhileTheHomelessStillNeedTheHomes) {
 	advanceDays(city, 1);
 	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 1);
 	EXPECT_DOUBLE_EQ(city.getHomeless(), 59);   // one moved in, nobody new came
+}
+
+/* --- Budget --- */
+
+TEST_F(CityTest, TaxesAndUpkeepArePaidOnTheFirstOfTheMonth) {
+	writeGrassCity("funds=10000\n");
+	City city("city", 8, atlas);
+	place(city, 1, 1, TileType::RESIDENTIAL);
+	place(city, 3, 1, TileType::ROAD);
+	place(city, 4, 1, TileType::ROAD);
+	tileAt(city.map, 1, 1).population = 50;   // a full residential zone
+	EXPECT_FALSE(city.getLastMonth());          // no month has ended yet
+
+	advanceDays(city, 30);                      // 1 Feb: January is paid (days 1 - 29)
+	ASSERT_TRUE(city.getLastMonth());
+	EXPECT_NEAR(city.getLastMonth()->residentialIncome, 29 * 5.0, 1e-9);
+
+	const double fundsOnFirstOfFebruary = city.funds;
+	advanceDays(city, 30);                      // 1 Mar: all of February is paid
+	const Budget february = *city.getLastMonth();
+	/* 50 residents x $2 a day x 5% tax = $5 a day, for 30 days */
+	EXPECT_NEAR(february.residentialIncome, 150, 1e-9);
+	EXPECT_NEAR(february.commercialIncome, 0, 1e-9);
+	EXPECT_NEAR(february.industrialIncome, 0, 1e-9);
+	EXPECT_NEAR(february.roadUpkeep, 2 * 5.0, 1e-9);        // 2 roads x $5
+	EXPECT_NEAR(february.serviceUpkeep, 50 * 2.0, 1e-9);    // 50 residents x $2
+	EXPECT_NEAR(february.net(), 150 - 10 - 100, 1e-9);
+	EXPECT_NEAR(city.funds, fundsOnFirstOfFebruary + 40, 1e-9);
+	EXPECT_NEAR(city.getThisMonth().income(), 5, 1e-9);     // a new month: so far just the 1st's taxes
+}
+
+TEST_F(CityTest, TheTaxRateIsSetForAllThreeTaxesAndLimited) {
+	writeGrassCity("");
+	City city("city", 8, atlas);
+	EXPECT_DOUBLE_EQ(city.getTaxRate(), 0.05);
+	city.setTaxRate(0.10);
+	city.changeTaxRate(+0.01);
+	city.changeTaxRate(+0.01);
+	city.changeTaxRate(+0.01);
+	EXPECT_DOUBLE_EQ(city.getTaxRate(), 0.13);   // whole points, no rounding drift
+	EXPECT_DOUBLE_EQ(city.commercialTax, 0.13);
+	EXPECT_DOUBLE_EQ(city.industrialTax, 0.13);
+	city.changeTaxRate(+1.0);
+	EXPECT_DOUBLE_EQ(city.getTaxRate(), 0.20);   // at most 20%
+	city.setTaxRate(-5.0);
+	EXPECT_DOUBLE_EQ(city.getTaxRate(), 0.0);    // at least 0%
+}
+
+TEST_F(CityTest, HigherTaxesBringFewerNewcomers) {
+	writeGrassCity("funds=10000\nbaseArrivals=2\n");
+	auto homelessAfterADayAt = [&](double taxRate) {
+		City city("city", 8, atlas);
+		place(city, 1, 1, TileType::RESIDENTIAL);
+		city.setTaxRate(taxRate);
+		advanceDays(city, 1);
+		return city.getHomeless();   // newcomers arrive homeless
+	};
+	EXPECT_NEAR(homelessAfterADayAt(0.05), 2, 1e-9);   // as set
+	EXPECT_NEAR(homelessAfterADayAt(0.10), 1, 1e-9);   // half as many
+	EXPECT_NEAR(homelessAfterADayAt(0.15), 0, 1e-9);   // nobody
+	EXPECT_NEAR(homelessAfterADayAt(0.00), 3, 1e-9);   // half as many again
+}
+
+TEST_F(CityTest, HigherTaxesMakeMorePeopleLeave) {
+	writeGrassCity("populationPool=100\nhomelessLeaveRate=0.01\n");
+	City city("city", 8, atlas);
+	city.setTaxRate(0.15);
+	advanceDays(city, 1);
+	EXPECT_NEAR(city.getHomeless(), 98, 1e-9);   // 2% leave instead of 1%
+}
+
+/* A city with 8 roads ($40 upkeep a month), no people, and no money */
+class DebtTest : public CityTest {
+protected:
+	void SetUp() override {
+		CityTest::SetUp();
+		writeGrassCity("funds=10000\n");
+	}
+	City makeCityWithRoadsAndNoMoney() {
+		City city("city", 8, atlas);
+		city.selectForPlacing(Vec2i{ 0, 0 }, Vec2i{ 7, 0 }, TileType::ROAD);
+		EXPECT_TRUE(city.placeOnSelection(TileType::ROAD));
+		city.map.clearSelected();
+		city.funds = 0;
+		return city;
+	}
+};
+
+TEST_F(DebtTest, ACityInDebtForThreeMonthsInARowGoesBankrupt) {
+	City city = makeCityWithRoadsAndNoMoney();
+	advanceDays(city, 30);
+	EXPECT_NEAR(city.funds, -40, 1e-9);
+	EXPECT_EQ(city.getMonthsInDebt(), 1);
+	EXPECT_FALSE(city.isBankrupt());
+	advanceDays(city, 30);
+	EXPECT_EQ(city.getMonthsInDebt(), 2);
+	EXPECT_FALSE(city.isBankrupt());
+	advanceDays(city, 30);
+	EXPECT_EQ(city.getMonthsInDebt(), 3);
+	EXPECT_TRUE(city.isBankrupt());
+
+	advanceDays(city, 10);
+	EXPECT_EQ(city.day, 90);   // time has stopped
+}
+
+TEST_F(DebtTest, PayingOffTheDebtResetsTheCount) {
+	City city = makeCityWithRoadsAndNoMoney();
+	advanceDays(city, 30);
+	EXPECT_EQ(city.getMonthsInDebt(), 1);
+	city.funds += 1000;        // e.g. after raising taxes
+	advanceDays(city, 30);
+	EXPECT_EQ(city.getMonthsInDebt(), 0);
 }

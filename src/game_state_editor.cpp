@@ -26,6 +26,19 @@ static std::string dateText(const GameDate& date) {
 }
 
 /* The game speed as shown in the info bar: || paused, then > slow, >> normal, >>> fast */
+/* Money as shown to the player: "$12,345", "-$1,234", or with a sign: "+$920" */
+static std::string moneyText(double amount, bool showPlus = false) {
+	const long long whole = std::llround(amount);
+	std::string digits = std::to_string(whole < 0 ? -whole : whole);
+	for (int i = int(digits.size()) - 3; i > 0; i -= 3) digits.insert(std::size_t(i), ",");
+	const std::string sign = whole < 0 ? "-" : (showPlus ? "+" : "");
+	return sign + "$" + digits;
+}
+
+static std::string percentText(double rate) {
+	return std::to_string(std::lround(rate * 100.0)) + "%";
+}
+
 static std::string speedText(GameSpeed speed) {
 	switch (speed) {
 	case GameSpeed::PAUSED: return "||";
@@ -86,10 +99,18 @@ GameStateEditor::GameStateEditor(Game * game)
 		    std::make_pair("population", "population"),
 		    std::make_pair("employment", "employment"),
 		    std::make_pair("current tile", "tile") }),
-	  demandMeters(game->fonts.at("main_font")) {
+	  demandMeters(game->fonts.at("main_font")),
+	  budgetPanel(sf::Vector2f(370, 16), 2, false, game->stylesheets.at("button"),
+		  { std::make_pair("tax", ""), std::make_pair("last month", ""), std::make_pair("income", ""),
+		    std::make_pair("upkeep", ""), std::make_pair("result", ""), std::make_pair("this month", "") }),
+	  bankruptMessage(sf::Vector2f(600, 24), 4, false, game->stylesheets.at("button"),
+		  { std::make_pair("BANKRUPT - in debt 3 months in a row. Esc to quit", "") }),
+	  budgetPanelOpen(false) {
 
 	infoBar.setPosition(sf::Vector2f(0, float(game->window.getSize().y - 16)));
 	placeDemandMeters(game->window.getSize());
+	budgetPanel.setPosition({ 8.0f, 8.0f });
+	placeBankruptMessage(game->window.getSize());
 	infoBar.show();
 
 	/* Start paused, so the player can look around and plan before time starts */
@@ -99,6 +120,52 @@ GameStateEditor::GameStateEditor(Game * game)
 void GameStateEditor::placeDemandMeters(sf::Vector2u windowSize) {
 	const sf::Vector2f size = demandMeters.getSize();
 	demandMeters.setPosition({ float(windowSize.x) - size.x - 4.0f, float(windowSize.y) - 16.0f - size.y - 4.0f });
+}
+
+void GameStateEditor::placeBankruptMessage(sf::Vector2u windowSize) {
+	const sf::Vector2f size = bankruptMessage.getSize();
+	bankruptMessage.setPosition({ (float(windowSize.x) - size.x) * 0.5f, (float(windowSize.y) - size.y) * 0.5f });
+}
+
+void GameStateEditor::updateBudgetPanel() {
+	/* Open while the player wants it, and always while the city is in debt */
+	const int monthsInDebt = city.getMonthsInDebt();
+	if (budgetPanelOpen || monthsInDebt > 0) budgetPanel.show();
+	else budgetPanel.hide();
+	if (!budgetPanel.visible) return;
+
+	budgetPanel.setEntryText(0, "Tax rate " + percentText(city.getTaxRate()) + "   (+ / - to change, B to hide)");
+
+	if (const std::optional<Budget> last = city.getLastMonth()) {
+		budgetPanel.setEntryText(1, "Last month:");
+		budgetPanel.setEntryText(2, "  taxes " + moneyText(last->income()) + "  (R " + moneyText(last->residentialIncome) +
+			"  C " + moneyText(last->commercialIncome) + "  I " + moneyText(last->industrialIncome) + ")");
+		budgetPanel.setEntryText(3, "  upkeep " + moneyText(last->upkeep()) + "  (roads " + moneyText(last->roadUpkeep) +
+			"  services " + moneyText(last->serviceUpkeep) + ")");
+		budgetPanel.setEntryText(4, "  result " + moneyText(last->net(), true));
+	}
+	else {
+		budgetPanel.setEntryText(1, "Last month: none yet");
+		budgetPanel.setEntryText(2, "  taxes are paid, and upkeep taken,");
+		budgetPanel.setEntryText(3, "  on the 1st of each month");
+		budgetPanel.setEntryText(4, "");
+	}
+
+	if (city.isBankrupt()) {
+		budgetPanel.setEntryText(5, "BANKRUPT");
+		budgetPanel.highlight(5);
+	}
+	else if (monthsInDebt > 0) {
+		/* Bankrupt after 3 months in debt in a row */
+		const int left = 3 - monthsInDebt;
+		budgetPanel.setEntryText(5, "IN DEBT " + std::to_string(monthsInDebt) + (monthsInDebt == 1 ? " month" : " months") +
+			" - bankrupt after " + std::to_string(left) + " more!");
+		budgetPanel.highlight(5);
+	}
+	else {
+		budgetPanel.setEntryText(5, "This month so far: taxes " + moneyText(city.getThisMonth().income()));
+		budgetPanel.highlight(-1);
+	}
 }
 
 Vec2i GameStateEditor::tileAt(sf::Vector2i pixel) const {
@@ -132,6 +199,8 @@ void GameStateEditor::draw() const {
 	/* Later ones are drawn on top: the menu and cost text can cover the info bar */
 	game->window.draw(infoBar);
 	game->window.draw(demandMeters);
+	game->window.draw(budgetPanel);
+	game->window.draw(bankruptMessage);
 	game->window.draw(rightClickMenu);
 	game->window.draw(selectionCostText);
 }
@@ -148,7 +217,12 @@ void GameStateEditor::update(const float dt) {
 
 	/* Update the info bar at the bottom of the screen */
 	infoBar.setEntryText(0, dateText(city.date()) + "  " + speedText(city.getSpeed()));
-	infoBar.setEntryText(1, "$" + std::to_string(long(city.funds)));
+	/* Funds, and last month's result once a month has ended, e.g. "$12,345 (+$920)" */
+	const std::optional<Budget> lastMonth = city.getLastMonth();
+	infoBar.setEntryText(1, moneyText(city.funds) + (lastMonth ? " (" + moneyText(lastMonth->net(), true) + ")" : ""));
+
+	updateBudgetPanel();
+	if (city.isBankrupt()) bankruptMessage.show();
 	infoBar.setEntryText(2, std::to_string(long(city.population)) + " (" + std::to_string(long(city.getHomeless())) + ")");
 	infoBar.setEntryText(3, std::to_string(long(city.employable)) + " (" + std::to_string(long(city.getUnemployed())) + ")");
 	infoBar.setEntryText(4, tileName(currentTile));
@@ -279,6 +353,7 @@ void GameStateEditor::onResized(const sf::Event::Resized& resized) {
 	infoBar.setDimensions(sf::Vector2f(resized.size.x / 5.0f, 16));
 	infoBar.setPosition(sf::Vector2f(0, float(resized.size.y) - 16));
 	placeDemandMeters(resized.size);
+	placeBankruptMessage(resized.size);
 }
 
 void GameStateEditor::onKeyPressed(const sf::Event::KeyPressed& key) {
@@ -301,4 +376,9 @@ void GameStateEditor::onKeyPressed(const sf::Event::KeyPressed& key) {
 	else if (key.code == sf::Keyboard::Key::Num1 || key.code == sf::Keyboard::Key::Numpad1) city.setSpeed(GameSpeed::SLOW);
 	else if (key.code == sf::Keyboard::Key::Num2 || key.code == sf::Keyboard::Key::Numpad2) city.setSpeed(GameSpeed::NORMAL);
 	else if (key.code == sf::Keyboard::Key::Num3 || key.code == sf::Keyboard::Key::Numpad3) city.setSpeed(GameSpeed::FAST);
+	/* + / -: raise or lower the tax rate by one point */
+	else if (key.code == sf::Keyboard::Key::Equal || key.code == sf::Keyboard::Key::Add) city.changeTaxRate(+0.01);
+	else if (key.code == sf::Keyboard::Key::Hyphen || key.code == sf::Keyboard::Key::Subtract) city.changeTaxRate(-0.01);
+	/* B: show or hide the budget panel */
+	else if (key.code == sf::Keyboard::Key::B) budgetPanelOpen = !budgetPanelOpen;
 }

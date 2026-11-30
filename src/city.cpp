@@ -17,7 +17,7 @@
 
 /* --- Simulation constants --- */
 
-/* Days in a month: earnings are paid into funds at the start of each month */
+/* Days in a month: taxes are paid into funds, and upkeep taken, on the 1st of each month */
 static constexpr int daysPerMonth = 30;
 
 /* Months in a year (the calendar has 12 months of daysPerMonth days) */
@@ -50,11 +50,26 @@ static constexpr double goodsPrice = 100.0;
 /* A shop's daily revenue varies by up to this much (0 .. value-1) on top of its goods */
 static constexpr int shopRevenueNoise = 20;
 
-/* A shop's revenue = its production x connected customers x its workers / this */
-static constexpr double shopRevenueScale = 100.0;
+/* A shop needs this many residents in its region to sell all it can; fewer customers, fewer sales */
+static constexpr double customersPerShop = 100.0;
 
-/* Residential tax is paid on this much income per housed resident per day */
-static constexpr int incomePerResident = 15;
+/* Residential tax is a share of this much income per housed resident per day */
+static constexpr double residentIncomePerDay = 2.0;
+
+/* Upkeep, paid on the 1st of each month: per road tile, and for city services per resident */
+static constexpr double roadUpkeepPerMonth = 5.0;
+static constexpr double serviceCostPerResidentPerMonth = 2.0;
+
+/* Tax rates go from 0 to this */
+static constexpr double maxTaxRate = 0.20;
+
+/* At this residential tax rate migration is as set in the settings; each point above it (or
+ * below it) changes arrivals and departures by taxSensitivity percent */
+static constexpr double neutralTaxRate = 0.05;
+static constexpr double taxSensitivity = 10.0;
+
+/* A city in debt at the end of this many months in a row goes bankrupt */
+static constexpr int monthsInDebtToGoBankrupt = 3;
 
 /* A full zone grows one building level with a chance of
  * zoneGrowthChance / (current level + 1) in zoneGrowthRollRange per day (1% at level 0) */
@@ -77,10 +92,12 @@ City::City()
     populationPool(0), employmentPool(0), propCanWork(0.50),
     birthRate(0.00055), deathRate(0.00023),
     baseArrivals(2.0), jobAttraction(0.1), homelessLeaveRate(0.01), unemployedLeaveRate(0.01),
+    monthResidentialIncome(0), monthCommercialIncome(0), monthIndustrialIncome(0),
+    hasLastMonth(false), monthsInDebt(0),
     tileAtlas(nullptr),
     population(0), employable(0),
     residentialTax(0.05), commercialTax(0.05), industrialTax(0.05),
-    earnings(0), funds(0), day(0)
+    funds(0), day(0)
 {}
 
 City::City(std::string cityName, int tileSize, const TileAtlas& tileAtlas)
@@ -106,7 +123,10 @@ const std::vector<City::Setting>& City::settings() {
         { "commercialTax",  &City::commercialTax },
         { "industrialTax",  &City::industrialTax },
         { "funds",          &City::funds },
-        { "earnings",       &City::earnings },
+        { "residentialIncome",   &City::monthResidentialIncome },
+        { "commercialIncome",    &City::monthCommercialIncome },
+        { "industrialIncome",    &City::monthIndustrialIncome },
+        { "monthsInDebt",        &City::monthsInDebt },
     };
     return table;
 }
@@ -216,6 +236,7 @@ bool City::save(std::string cityName) {
 void City::update(float dt) {
     /* Update the game time: a new day starts every secondsPerDay real seconds */
     double secondsPerDay = secondsPerDayNormal;
+    if (isBankrupt()) return;   // time has stopped for good
     switch (speed) {
     case GameSpeed::PAUSED: return;
     case GameSpeed::SLOW:   secondsPerDay = secondsPerDaySlow; break;
@@ -226,10 +247,7 @@ void City::update(float dt) {
     if (dayProgress < 1.0) return;
     ++day;
     dayProgress = 0.0;
-    if (day % daysPerMonth == 0) {
-        funds += earnings;
-        earnings = 0;
-    }
+    if (day % daysPerMonth == 0) payMonth();
 
     /* The day's passes over the tiles (each visits them in the shuffled order) */
     distributePeople();
@@ -254,10 +272,10 @@ void City::update(float dt) {
     /* Update the city population */
     population = popTotal;
 
-    /* Calculate city income from tax */
-    earnings = (population - populationPool) * incomePerResident * residentialTax;
-    earnings += revenue.commercial * commercialTax;
-    earnings += revenue.industrial * industrialTax;
+    /* Collect today's taxes (paid into funds on the 1st) */
+    monthResidentialIncome += (population - populationPool) * residentIncomePerDay * residentialTax;
+    monthCommercialIncome += revenue.commercial * commercialTax;
+    monthIndustrialIncome += revenue.industrial * industrialTax;
 
     updateDemand();
 }
@@ -286,9 +304,9 @@ void City::migrate() {
 
     /* Leaving: some of the homeless, and some of the unemployed who have no free job to go
      * to. Each worker who leaves takes their household (1 / propCanWork residents). */
-    const double homelessLeaving = populationPool * homelessLeaveRate;
+    const double homelessLeaving = populationPool * homelessLeaveRate * leaveFactor();
     const double joblessWorkers = std::max(0.0, employmentPool - freeJobs);
-    const double householdsLeaving = propCanWork > 0 ? joblessWorkers * unemployedLeaveRate / propCanWork : 0.0;
+    const double householdsLeaving = propCanWork > 0 ? joblessWorkers * unemployedLeaveRate * leaveFactor() / propCanWork : 0.0;
 
     /* Arriving: only if there are homes the homeless don't already need; a few come anyway,
      * and more if there are jobs the unemployed don't already fill. They arrive homeless and
@@ -296,7 +314,7 @@ void City::migrate() {
     const double spareHomes = freeHomes - populationPool;
     const double spareJobs = freeJobs - employmentPool;
     const double arrivals = spareHomes > 0
-        ? std::min(spareHomes, baseArrivals + std::max(0.0, spareJobs) * jobAttraction)
+        ? std::min(spareHomes, (baseArrivals + std::max(0.0, spareJobs) * jobAttraction) * arrivalFactor())
         : 0.0;
 
     removeResidents(homelessLeaving + householdsLeaving);
@@ -321,7 +339,7 @@ void City::updateDemand() {
     const Occupancy counted = occupancy();
     const double freeHomes = counted.homes - counted.housed;
     const double freeJobs = counted.jobs - counted.workers;
-    const double wouldArrive = baseArrivals + std::max(0.0, freeJobs - employmentPool) * jobAttraction;
+    const double wouldArrive = (baseArrivals + std::max(0.0, freeJobs - employmentPool) * jobAttraction) * arrivalFactor();
 
     auto scaled = [](double people) { return std::clamp(people / demandScale, -1.0, 1.0); };
     demand.residential = scaled(populationPool + wouldArrive - freeHomes);
@@ -331,6 +349,72 @@ void City::updateDemand() {
 
 Demand City::getDemand() const {
     return demand;
+}
+
+void City::payMonth() {
+    int roads = 0;
+    for (const Tile& tile : map.tiles) roads += tile.tileType == TileType::ROAD;
+
+    lastMonth.residentialIncome = monthResidentialIncome;
+    lastMonth.commercialIncome = monthCommercialIncome;
+    lastMonth.industrialIncome = monthIndustrialIncome;
+    lastMonth.roadUpkeep = roads * roadUpkeepPerMonth;
+    lastMonth.serviceUpkeep = population * serviceCostPerResidentPerMonth;
+    hasLastMonth = true;
+
+    funds += lastMonth.net();
+    monthResidentialIncome = monthCommercialIncome = monthIndustrialIncome = 0;
+    monthsInDebt = funds < 0 ? monthsInDebt + 1 : 0;
+}
+
+double City::arrivalFactor() const {
+    return std::max(0.0, 1.0 - (residentialTax - neutralTaxRate) * taxSensitivity);
+}
+
+double City::leaveFactor() const {
+    return std::max(0.0, 1.0 + (residentialTax - neutralTaxRate) * taxSensitivity);
+}
+
+double City::getTaxRate() const {
+    return residentialTax;
+}
+
+/* Keep rates to whole hundredths (so repeated +1% steps stay exact), between 0 and the maximum */
+static double limitTaxRate(double rate) {
+    return std::clamp(std::round(rate * 100.0) / 100.0, 0.0, maxTaxRate);
+}
+
+void City::setTaxRate(double rate) {
+    residentialTax = commercialTax = industrialTax = limitTaxRate(rate);
+    updateDemand();   // the residential tax changes how many people would come
+}
+
+void City::changeTaxRate(double change) {
+    residentialTax = limitTaxRate(residentialTax + change);
+    commercialTax = limitTaxRate(commercialTax + change);
+    industrialTax = limitTaxRate(industrialTax + change);
+    updateDemand();
+}
+
+std::optional<Budget> City::getLastMonth() const {
+    if (!hasLastMonth) return std::nullopt;
+    return lastMonth;
+}
+
+Budget City::getThisMonth() const {
+    Budget budget;
+    budget.residentialIncome = monthResidentialIncome;
+    budget.commercialIncome = monthCommercialIncome;
+    budget.industrialIncome = monthIndustrialIncome;
+    return budget;
+}
+
+int City::getMonthsInDebt() const {
+    return monthsInDebt;
+}
+
+bool City::isBankrupt() const {
+    return monthsInDebt >= monthsInDebtToGoBankrupt;
 }
 
 void City::distributePeople() {
@@ -451,7 +535,8 @@ City::Revenue City::trade() {
             /* Calculate the overall revenue for the tile */
             tile.production = float((receivedGoods * goodsPrice + randomBelow(shopRevenueNoise)) * (1.0 - commercialTax));
 
-            revenue.commercial += tile.production * maxCustomers * tile.population / shopRevenueScale;
+            /* It sells all of that if it has enough customers, less if it doesn't */
+            revenue.commercial += tile.production * std::min(1.0, maxCustomers / customersPerShop);
         }
     }
 

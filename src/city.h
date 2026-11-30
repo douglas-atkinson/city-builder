@@ -6,6 +6,7 @@
 #include <map>
 #include <string>
 #include <variant>
+#include <optional>
 
 #include "map.h"
 
@@ -18,6 +19,19 @@ struct Demand {
 	double residential = 0;   // homeless people and would-be newcomers, minus empty homes
 	double commercial = 0;    // shop jobs the population wants, minus the shop jobs there are
 	double industrial = 0;    // unemployed workers, minus free jobs
+};
+
+/* A month's money: taxes that came in, and upkeep that went out */
+struct Budget {
+	double residentialIncome = 0;   // residential tax
+	double commercialIncome = 0;    // commercial tax
+	double industrialIncome = 0;    // industrial tax
+	double roadUpkeep = 0;          // per road tile
+	double serviceUpkeep = 0;       // city services, per resident
+
+	double income() const { return residentialIncome + commercialIncome + industrialIncome; }
+	double upkeep() const { return roadUpkeep + serviceUpkeep; }
+	double net() const { return income() - upkeep(); }
 };
 
 /* A date on the game calendar: 12 months of 30 days */
@@ -63,6 +77,28 @@ private:
 
 	/* The city's demand for each kind of zone, recalculated each day and whenever tiles change */
 	Demand demand;
+
+	/* Taxes collected so far this month (settings, so a saved city keeps them); they are paid
+	 * into funds on the 1st of the next month, less that month's upkeep */
+	double monthResidentialIncome;
+	double monthCommercialIncome;
+	double monthIndustrialIncome;
+
+	/* Last month's budget, once a month has ended */
+	Budget lastMonth;
+	bool hasLastMonth;
+
+	/* Months in a row that ended with funds below zero (a setting, so it is saved) */
+	int monthsInDebt;
+
+	// On the 1st of each month: pay the month's taxes into funds, take the upkeep, and
+	// count months in debt
+	void payMonth();
+
+	// How the residential tax changes migration: x1 at 5%; fewer arrivals and more people
+	// leaving above it, the reverse below it
+	double arrivalFactor() const;
+	double leaveFactor() const;
 
 	/* Prototype tiles, set by load(); placed tiles are copies of these */
 	const TileAtlas* tileAtlas;
@@ -135,8 +171,6 @@ public:
 	double commercialTax;
 	double industrialTax;
 
-	/* Running total of city earnings (from tax etc) this month */
-	double earnings;
 	double funds;
 
 	/* Days since the city started (day 0 = 1 Jan, Year 1) */
@@ -188,6 +222,24 @@ public:
 
 	/* How much the city wants more of each kind of zone (for the R/C/I meters) */
 	Demand getDemand() const;
+
+	/* --- Budget --- */
+
+	// The tax rate (the residential, commercial, and industrial taxes are set together)
+	double getTaxRate() const;
+	void setTaxRate(double rate);        // limited to 0 - 20%
+	void changeTaxRate(double change);   // e.g. +0.01 for one point more; limited to 0 - 20%
+
+	// Last month's budget, or nothing before the first month has ended
+	std::optional<Budget> getLastMonth() const;
+
+	// Taxes collected so far this month (paid on the 1st)
+	Budget getThisMonth() const;
+
+	int getMonthsInDebt() const;
+
+	// In debt at the end of 3 months in a row: time stops for good
+	bool isBankrupt() const;
 };
 
 
