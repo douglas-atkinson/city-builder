@@ -173,63 +173,32 @@ void Map::findConnectedRegions(const std::vector<TileType>& whitelist) {
 }
 
 void Map::updateDirection(TileType tileType) {
+	/* The variant (sprite sheet row) for each combination of neighbours of the same type,
+	 * indexed by left (1) + right (2) + up (4) + down (8), where left/right are x - 1 / x + 1
+	 * and up/down are y - 1 / y + 1 in map coordinates. -1: no neighbours, keep the variant.
+	 *   0: straight along x    1: straight along y    2: crossroads
+	 *   3-6: corners (left+down, right+up, left+up, right+down)
+	 *   7-10: T-junctions (missing down, missing up, missing right, missing left) */
+	static const int variantFor[16] = {
+		-1,  0,  0,  0,     // none, left, right, left+right
+		 1,  5,  4,  7,     // up, +left, +right, +left+right
+		 1,  3,  6,  8,     // down, +left, +right, +left+right
+		 1,  9, 10,  2      // up+down, +left, +right, all four
+	};
+
+	auto sameType = [&](int x, int y) {
+		return x >= 0 && x < this->width && y >= 0 && y < this->height
+			&& this->tiles[y * this->width + x].tileType == tileType;
+	};
+
 	for (int y = 0; y < this->height; ++y) {
 		for (int x = 0; x < this->width; ++x) {
-			int pos = y * this->width + x;
+			Tile& tile = this->tiles[y * this->width + x];
+			if (tile.tileType != tileType) continue;
 
-			if (this->tiles[pos].tileType != tileType) continue;
-
-			bool adjacentTiles[3][3] = { {0,0,0},{0,0,0},{0,0,0} };
-
-			/* Check for adjacent tiles of the same type */
-			if (x > 0 && y > 0)
-				adjacentTiles[0][0] = (this->tiles[(y - 1) * this->width + (x - 1)].tileType == tileType);
-			if (y > 0)
-				adjacentTiles[0][1] = (this->tiles[(y - 1) * this->width + (x)].tileType == tileType);
-			if (x < this->width - 1 && y > 0)
-				adjacentTiles[0][2] = (this->tiles[(y - 1) * this->width + (x + 1)].tileType == tileType);
-			if (x > 0)
-				adjacentTiles[1][0] = (this->tiles[(y)*this->width + (x - 1)].tileType == tileType);
-			if (x < width - 1)
-				adjacentTiles[1][2] = (this->tiles[(y)*this->width + (x + 1)].tileType == tileType);
-			if (x > 0 && y < this->height - 1)
-				adjacentTiles[2][0] = (this->tiles[(y + 1) * this->width + (x - 1)].tileType == tileType);
-			if (y < this->height - 1)
-				adjacentTiles[2][1] = (this->tiles[(y + 1) * this->width + (x)].tileType == tileType);
-			if (x < this->width - 1 && y < this->height - 1)
-				adjacentTiles[2][2] = (this->tiles[(y + 1) * this->width + (x + 1)].tileType == tileType);
-
-			/* Change the tile variant depending on the tile position */
-			if (adjacentTiles[1][0] && adjacentTiles[1][2] && adjacentTiles[0][1] && adjacentTiles[2][1])
-				this->tiles[pos].tileVariant = 2;
-			else if (adjacentTiles[1][0] && adjacentTiles[1][2] && adjacentTiles[0][1])
-				this->tiles[pos].tileVariant = 7;
-			else if (adjacentTiles[1][0] && adjacentTiles[1][2] && adjacentTiles[2][1])
-				this->tiles[pos].tileVariant = 8;
-			else if (adjacentTiles[0][1] && adjacentTiles[2][1] && adjacentTiles[1][0])
-				this->tiles[pos].tileVariant = 9;
-			else if (adjacentTiles[0][1] && adjacentTiles[2][1] && adjacentTiles[1][2])
-				this->tiles[pos].tileVariant = 10;
-			else if (adjacentTiles[1][0] && adjacentTiles[1][2])
-				this->tiles[pos].tileVariant = 0;
-			else if (adjacentTiles[0][1] && adjacentTiles[2][1])
-				this->tiles[pos].tileVariant = 1;
-			else if (adjacentTiles[2][1] && adjacentTiles[1][0])
-				this->tiles[pos].tileVariant = 3;
-			else if (adjacentTiles[0][1] && adjacentTiles[1][2])
-				this->tiles[pos].tileVariant = 4;
-			else if (adjacentTiles[1][0] && adjacentTiles[0][1])
-				this->tiles[pos].tileVariant = 5;
-			else if (adjacentTiles[2][1] && adjacentTiles[1][2])
-				this->tiles[pos].tileVariant = 6;
-			else if (adjacentTiles[1][0])
-				this->tiles[pos].tileVariant = 0;
-			else if (adjacentTiles[1][2])
-				this->tiles[pos].tileVariant = 0;
-			else if (adjacentTiles[0][1])
-				this->tiles[pos].tileVariant = 1;
-			else if (adjacentTiles[2][1])
-				this->tiles[pos].tileVariant = 1;
+			const int neighbours = (sameType(x - 1, y) ? 1 : 0) | (sameType(x + 1, y) ? 2 : 0)
+			                     | (sameType(x, y - 1) ? 4 : 0) | (sameType(x, y + 1) ? 8 : 0);
+			if (variantFor[neighbours] >= 0) tile.tileVariant = variantFor[neighbours];
 		}
 	}
 }
