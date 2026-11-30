@@ -9,25 +9,32 @@
 #include "map.h"
 #include "tile.h"
 
-void Map::depthfirstsearch(const std::vector<TileType>& whitelist, sf::Vector2i pos, int label) {
-	if (pos.x < 0 || pos.x >= this->width) return;
-	if (pos.y < 0 || pos.y >= this->height) return;
-	if (this->tiles[pos.y * this->width + pos.x].region != 0) return;
-	bool found = false;
-	for (auto type : whitelist) {
-		if (type == this->tiles[pos.y * this->width + pos.x].tileType) 	{
-			found = true;
-			break;
+static bool isWhitelisted(const std::vector<TileType>& whitelist, TileType type) {
+	return std::find(whitelist.begin(), whitelist.end(), type) != whitelist.end();
+}
+
+void Map::labelRegion(const std::vector<TileType>& whitelist, int start, int label) {
+	/* Flood fill with an explicit stack (not recursion, which could run out of stack on a
+	 * large connected area). Tiles are labelled when pushed, so each is pushed only once. */
+	std::vector<int> stack{ start };
+	this->tiles[start].region = label;
+
+	while (!stack.empty()) {
+		const int pos = stack.back();
+		stack.pop_back();
+		const int x = pos % this->width;
+		const int y = pos / this->width;
+
+		/* The four neighbours: left, down, right, up */
+		const sf::Vector2i neighbours[] = { { x - 1, y }, { x, y + 1 }, { x + 1, y }, { x, y - 1 } };
+		for (const sf::Vector2i n : neighbours) {
+			if (n.x < 0 || n.x >= this->width || n.y < 0 || n.y >= this->height) continue;
+			Tile& tile = this->tiles[n.y * this->width + n.x];
+			if (tile.region != 0 || !isWhitelisted(whitelist, tile.tileType)) continue;
+			tile.region = label;
+			stack.push_back(n.y * this->width + n.x);
 		}
 	}
-	if (!found) return;
-
-	this->tiles[pos.y * this->width + pos.x].region = label;
-
-	depthfirstsearch(whitelist, pos + sf::Vector2i(-1, 0), label);
-	depthfirstsearch(whitelist, pos + sf::Vector2i(0, 1), label);
-	depthfirstsearch(whitelist, pos + sf::Vector2i(1, 0), label);
-	depthfirstsearch(whitelist, pos + sf::Vector2i(0, -1), label);
 }
 
 void Map::select(sf::Vector2i start, sf::Vector2i end, std::vector<TileType> blacklist) {
@@ -155,18 +162,12 @@ void Map::findConnectedRegions(const std::vector<TileType>& whitelist) {
 
 	for (auto& tile : this->tiles) tile.region = 0;
 
-	for (int y = 0; y < this->height; ++y) {
-		for (int x = 0; x < this->width; ++x) {
-			bool found = false;
-			for (auto type : whitelist) {
-				if (type == this->tiles[y * this->width + x].tileType) {
-					found = true;
-					break;
-				}
-			}
-			if (this->tiles[y * this->width + x].region == 0 && found) {
-				depthfirstsearch(whitelist, sf::Vector2i(x, y), regions++);
-			}
+	/* Scanning row by row, each whitelisted tile not yet in a region starts a new one.
+	 * (So a region's label depends only on where it is first met in this scan.) */
+	for (int pos = 0; pos < int(this->tiles.size()); ++pos) {
+		const Tile& tile = this->tiles[pos];
+		if (tile.region == 0 && isWhitelisted(whitelist, tile.tileType)) {
+			labelRegion(whitelist, pos, regions++);
 		}
 	}
 	this->numRegions = regions;

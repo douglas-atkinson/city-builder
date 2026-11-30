@@ -11,7 +11,9 @@
 
 class Map {
 private:
-	void depthfirstsearch(const std::vector<TileType>& whitelist, sf::Vector2i pos, int label);
+	// Give label to the tile at index start and every whitelisted tile connected to it
+	// (through left/right/up/down neighbours) that isn't in a region yet
+	void labelRegion(const std::vector<TileType>& whitelist, int start, int label);
 
 public:
 	int width;
