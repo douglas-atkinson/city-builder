@@ -107,6 +107,16 @@ with `-DCITYBUILDER_BUILD_TESTS=OFF`.
 | `PlacingTest` | Flatten clears forest but not water; roads and zones only go on grass, and never on their own type; nothing changes without enough funds; placed roads get directions and a region |
 | `DebtTest` | A city in debt for 3 months in a row goes bankrupt and time stops; paying off the debt resets the count |
 
+`CityTest` also checks the growth rules:
+- A zone with a road 3 tiles away gets nobody; at 2 tiles, people move in.
+- Desirability counts forest, water, parks (double), and industry (negative) within 2 tiles,
+  and stays between −4 and +4.
+- A home among forest fills at 1.5 a day, and one next to industry at 0.5.
+- Parks can't be built below 1,000 people, and can be at 1,000.
+
+Most city tests place a road next to their zones, since zones now need one. The slow output of
+depleted industry isn't tested, because it depends on random numbers.
+
 `CityTest` also checks zone problems:
 - A shop on its own has no goods and few customers.
 - Connecting industry, and homes with 100 residents, solves both.
@@ -231,14 +241,18 @@ The tile menu offers:
 | Commercial Zone | Commercial | $300 |
 | Industrial Zone | Industrial | $300 |
 | Road | Road | $100 |
+| Park | Park | $200, once the city has had 1,000 people (see [Parks](#parks)) |
 
 The chosen tile starts as Flatten (grass). While you drag, selected tiles are shaded grey.
 Only valid tiles count towards the cost:
 
-- **Flatten** works on any tile except water and grass, so it also clears forest, roads, and
-  zones.
+- **Flatten** works on any tile except water and grass, so it also clears forest, roads,
+  parks, and zones.
 - **Every other tile** can only be placed on grass. Use Flatten first to clear anything else.
 - Tiles that already are the chosen type are always skipped.
+
+**Zones need a road within 2 tiles** to work (see [Growth rules](#growth-rules)). Lay a road
+first, and keep zones within 2 tiles of it.
 
 The cost next to the mouse turns red when it reaches your funds. When you let go, the
 tiles are placed only if you can afford all of them. Roads join up with neighbouring roads
@@ -302,9 +316,10 @@ Point at a tile to see a small box about it next to the mouse:
 
 | Tile | Shows |
 |------|-------|
-| Residential zone | Level, and residents / room (e.g. `Residents 37 / 100`) |
+| Residential zone | Level, [desirability](#desirability) (e.g. `Desirability +3 (nature +5, industry -2)`), and residents / room (e.g. `Residents 37 / 100`) |
 | Commercial zone | Level, workers / room, and customers in reach (residents in its connected region) |
 | Industrial zone | Level, workers / room, goods in stock, and resources left (out of 255) |
+| Park | The name, and `Makes homes within 2 tiles nicer` |
 | Grass, forest, water, road | Just the name |
 
 Zones also list any [problems](#problem-zones), e.g. `! No goods: connect it to industry`.
@@ -320,8 +335,9 @@ tile info says why:
 |------|---------|-----|
 | Shop | No goods: there is no industry in its connected region | Connect it to industry (roads, or zones touching) |
 | Shop | Few customers: fewer than 100 residents in its region | Connect homes to it |
+| Any zone | No road: no road within 2 tiles, so it can't take people, hire, or grow | Build a road within 2 tiles |
 | Industry | Goods unsold: there are no shops in its region | Connect it to shops |
-| Industry | Resources used up: its 255 units are gone | Build new industry elsewhere |
+| Industry | Resources used up: its 255 units are gone, so it works at 1/4 speed | Build new industry elsewhere for full output |
 
 "Connected" means in the same region: linked by a chain of roads and zones. Press `P` to hide
 or show the red highlighting. Problems are worked out again each day and whenever you build.
@@ -332,16 +348,80 @@ A single line just above the info bar gives the most useful hint for right now, 
 
 1. In debt: raise taxes or bulldoze roads you don't need
 2. On the first day while paused: build your town, then press `Space` to start the clock
-3. A population milestone (see below)
-4. People are homeless (build homes), need jobs (build industry), or want shops
-5. Problem zones, with how many tiles have each problem, e.g.
+3. A population milestone (see below), or why the Park can't be picked yet
+4. Zones without a road, e.g. `4 zone tiles without a road: build roads within 2 tiles`
+5. People are homeless (build homes), need jobs (build industry), or want shops
+6. Other problem zones, with how many tiles have each problem, e.g.
    `3 shop tiles without goods: connect to industry`
 
 When there's nothing to say, the line is hidden.
 
 **Milestones.** When the population first reaches 1,000, 2,000, 5,000, 10,000, 20,000, or
-50,000, the advice line announces it for 8 seconds. When you load a city, milestones it has
-already passed aren't announced again.
+50,000, the advice line announces it for 8 seconds. At 1,000 it also says that parks are
+unlocked: `Population 1,000! Parks unlocked: build them near homes`. When you load a city,
+milestones it has already passed aren't announced again.
+
+### Growth rules
+
+Three things decide how well zones grow: roads, desirability, and parks.
+
+#### Road access
+
+A zone needs a **road within 2 tiles** of it: anywhere in the 5 × 5 square around it. Without
+one:
+- nobody moves into a residential zone
+- commercial and industrial zones don't hire, and industry doesn't produce
+- the zone never grows a building level
+- its homes and jobs don't count when deciding whether newcomers come, or in the
+  [R/C/I meters](#the-rci-meters)
+
+Such zones are highlighted red with the problem `No road`, and the advice line counts them.
+People already living or working there stay. A 2-tile reach means a road can serve a block
+two zones deep on each side.
+
+#### Desirability
+
+Homes care about what's around them, within 2 tiles (the 5 × 5 square, not counting the
+home itself):
+
+| Nearby tile | Points |
+|-------------|--------|
+| Forest or water | +1 each |
+| Park | +2 each |
+| Industrial zone | −2 each |
+
+The total is the home's **desirability**, kept between −4 and +4. It changes how fast people
+move in and how likely the home is to grow a level:
+
+| Desirability | Moving in | Chance to grow a level when full |
+|--------------|-----------|----------------------------------|
+| +4 | 1.5 people a day | twice as likely |
+| +2 | 1.25 a day | 1.5 times |
+| 0 | 1 a day | as normal |
+| −2 | 0.75 a day | half as likely |
+| −4 | 0.5 a day | never |
+
+So homes by the river, the forest, or a park fill and grow faster, and homes next to industry
+fill slowly and stay small. Keep industry at least 3 tiles from homes. The tile info for a home
+shows its desirability and where it comes from.
+
+#### Parks
+
+A park is a $200 tile with paths, bushes, and flowers. It's the strongest boost to
+desirability: +2 for every home within 2 tiles.
+- **Unlocked at 1,000 people.** Until the city has had 1,000 people, the tile menu shows
+  `Park (at 1,000 people)`, and picking it only shows when parks unlock.
+- **Once unlocked, parks stay unlocked,** even if the population falls again. The city
+  remembers the most people it has had (the `peakPopulation` setting, which is saved).
+- **Placing:** parks go on grass, like zones and roads, and Flatten clears them.
+- Parks aren't zones: they need no road, and have no problems.
+
+#### Industry that has run out
+
+Each industrial tile has 255 units of resources in its ground, and uses one on most days. Once
+they are used up, the industry doesn't stop: it still makes something on about 1 day in 4, as
+if importing. Its tile info warns `Resources used up: works at 1/4 speed`. For full output,
+build new industry on fresh ground.
 
 ## The city simulation
 
@@ -358,12 +438,15 @@ At the start of each new day it runs the day's simulation, in three passes over 
 which are visited in a random order shuffled when the city loads:
 
 1. **People and jobs** (`distributePeople()`).
-   - Residential zones take one person per day from the population pool (the homeless), so a
-     zone fills over about 50 days, and their population changes with the birth and death
-     rates.
+   - Residential zones take people from the population pool (the homeless): 1 a day, more
+     or less with [desirability](#desirability) (0.5 to 1.5). So a zone fills over about 50
+     days. Their population changes with the birth and death rates.
    - Commercial and industrial zones hire from the employment pool (the unemployed), up to 4
      people at a time. Higher taxes make them less likely to hire.
-   - Industrial zones also extract resources from the ground. Each tile starts with 255.
+   - Industrial zones also extract resources from the ground. Each tile starts with 255. Once
+     they're used up, industry still produces on about 1 day in 4.
+   - Zones without a [road within 2 tiles](#road-access) do none of this. Their residents'
+     births and deaths still happen.
 2. **Manufacturing** (`manufacture()`). Industrial zones collect resources from other
    industrial zones in the same road-connected region and turn them into goods.
 3. **Trade** (`trade()`). Commercial zones buy goods from connected industry, and sell them
@@ -462,11 +545,28 @@ After each day, and whenever tiles change, `City::updateProblems()` works out:
 - **What each connected region contains** (`RegionInfo`): residents, shop tiles, and
   industrial tiles. `regionInfo(region)` reads it.
 - **Each zone tile's problems,** as `ZoneProblem` flags: `NoGoods`, `FewCustomers`,
-  `NoShops`, and `NoResources` (see [Problem zones](#problem-zones)).
+  `NoShops`, `NoResources`, and `NoRoad` (see [Problem zones](#problem-zones)).
   - `zoneProblems(x, y)` gives one tile's flags.
   - `getProblemFlags()` gives every tile's, which `MapRenderer` uses for the red diamonds.
   - `getProblemCounts()` gives how many tiles have each problem, for the advice line.
 - `resourcesLeft(x, y)` gives the resources left under a tile.
+
+Before that, `City::updateSurroundings()` works out, for every tile, whether it has a road
+within 2 tiles and (for homes) its desirability. The day's passes, demand, and problems all
+use these. The underlying functions can also be called directly:
+- `roadNearby(x, y)` checks for a road within 2 tiles of a tile.
+- `desirabilityAt(x, y)` returns a `Desirability`: its nature points, industry points, and
+  score.
+- `parksUnlocked()` says whether parks can be built yet, and `parkUnlockPopulation()` gives
+  the population that unlocks them (1,000).
+
+The growth constants are at the top of `city.cpp`:
+- `roadAccessRadius` (2) and `desirabilityRadius` (2)
+- `naturePerForestOrWater` (1), `naturePerPark` (2), `industryPenalty` (2), and
+  `maxDesirability` (4)
+- `moveInChangePerPoint` (0.125) and `growthChangePerPoint` (0.25)
+- `parksUnlockAt` (1,000)
+- `depletedIndustryOneDayIn` (4)
 
 ### Demand and migration
 
@@ -533,6 +633,7 @@ A text file of `key=value` lines. Keys that are missing keep their defaults:
 | `funds` | Money available | 0 |
 | `residentialIncome`, `commercialIncome`, `industrialIncome` | Taxes collected so far this month (paid on the 1st) | 0 |
 | `monthsInDebt` | Months in a row that ended in debt (3 = bankrupt) | 0 |
+| `peakPopulation` | The most people the city has ever had; 1,000 or more unlocks parks | the population when loaded, if higher |
 | `populationPool` | Homeless residents | 0 |
 | `employmentPool` | Unemployed workers | 0 |
 | `population`, `employable` | City totals | counted from the city's people if missing |
@@ -549,6 +650,11 @@ still load; the old key is ignored, so at most part of one month's taxes is lost
 The four migration settings let you tune how fast the city grows and shrinks without
 recompiling. For example, set `homelessLeaveRate=0` to make homeless people wait forever.
 `employmentPool` is also counted from the city's people if it is missing.
+
+`peakPopulation` is updated every day. When a city loads, it is raised to the loaded
+population if that is higher, so an older save that already has 1,000 people gets parks
+straight away. You can also set it in the settings file to unlock parks from the start, e.g.
+`peakPopulation=1000`.
 
 If the file is missing, an error is printed to the console and the map is empty. Unknown keys
 are ignored.
@@ -574,6 +680,12 @@ Tile types are set up in `Game::loadTiles()` (`game.cpp`). Each type gets its ga
 | Commercial | `commercial.png` | 2 tiles | 4 building levels, 50 workers per level |
 | Industrial | `industrial.png` | 2 tiles | 4 building levels, 50 workers per level |
 | Road | `road.png` | 1 tile | 11 variants, chosen by neighbouring roads |
+| Park | `park.png` | 1 tile | Unlocked at 1,000 people; +2 desirability for homes within 2 tiles |
+
+`park.png` was made from the grass tile: the same 16 × 8 diamond, with a sandy path, two bushes,
+and a few flowers. Like all flat tiles it must stay inside its diamond (see
+[How the map is drawn](#how-the-map-is-drawn)), so a replacement should keep the grass tile's
+shape.
 
 A road's variant comes from which of its four neighbours (left, right, up, down) are roads,
 looked up in a 16-entry table in `Map::updateDirection()`:
@@ -592,11 +704,15 @@ The file is raw binary with no header: width × height tile records, row by row,
 
 | Field | Type | Bytes |
 |-------|------|-------|
-| Tile type (`TileType`: 0 Void, 1 Grass, 2 Forest, 3 Water, 4 Residential, 5 Commercial, 6 Industrial, 7 Road) | `int` | 4 |
+| Tile type (`TileType`: 0 Void, 1 Grass, 2 Forest, 3 Water, 4 Residential, 5 Commercial, 6 Industrial, 7 Road, 8 Park) | `int` | 4 |
 | Tile variant | `int` | 4 |
 | Transport region | `int` | 4 |
 | Population | `double` | 8 |
 | Stored goods | `float` | 4 |
+
+The tile type numbers are stored in map files, so new types are only ever added at the end of
+`TileType`; Park was added as 8. Older map files load unchanged, and a type the game doesn't
+know (e.g. from a newer save) loads as grass.
 
 `map.cpp` reads and writes these fields with two small helpers, `readValue()` and
 `writeValue()`. A `static_assert` checks that `int`, `float`, and `double` have the sizes this
@@ -738,7 +854,7 @@ resize), updates it every frame from `City::getDemand()`, and draws it after the
 city-builder/
 ├── CMakeLists.txt          Build script (fetches SFML and GoogleTest; CityLogic, CityBuilder, CityLogicTests; copies media/)
 ├── CMakeSettings.json      Visual Studio CMake configuration
-├── media/                  Textures, font, and the city (city_cfg.dat, city_map.dat)
+├── media/                  Textures (including park.png), font, and the city (city_cfg.dat, city_map.dat)
 ├── tests/                  Game logic tests: map_tests.cpp, city_tests.cpp, test_helpers.h
 └── src/
     ├── main.cpp                Entry point – creates Game and pushes the start state
@@ -746,7 +862,7 @@ city-builder/
     ├── game_state.h / .cpp     Abstract base class for game states
     ├── game_state_start.*      Start screen state with the Load Game menu
     ├── game_state_editor.*     Editor state: map view, tile menu, selection and placing, info bar
-    ├── city.*                  City: settings, simulation passes, zone growth, placing tiles, load/save (media/ or saves/)
+    ├── city.*                  City: settings, simulation passes, growth rules (roads, desirability, parks), placing tiles, load/save
     ├── gui.*                   GUI system: styles, menu entries, menus
     ├── map.*                   Map: load/save, isometric projection, selection, connected regions, road directions (no SFML)
     ├── map_renderer.*          TileArt (how a tile type looks) and MapRenderer (draws a Map in a few batches)
@@ -937,8 +1053,9 @@ can't disturb it.
   4. ~~Information and feedback: tile info, problem highlighting, advice, and milestones~~
      (done: see [Tile info](#tile-info), [Problem zones](#problem-zones), and
      [Advice and milestones](#advice-and-milestones))
-  5. Better growth rules: zones need road access, desirability (forest and water near homes,
-     not industry), and population milestones that unlock new tiles. Possibly also a way
-     for industry to keep going once its resources run out.
+  5. ~~Better growth rules: road access, desirability, parks unlocked at 1,000 people, and
+     industry that keeps going slowly~~ (done: see [Growth rules](#growth-rules))
+- More unlocks at later milestones (for example new zone types or bigger buildings)
+- Desirability for shops and industry too (e.g. shops prefer busy places)
 - More tests: the manufacturing and trade passes, and zone growth. These need control over
   the random numbers, for example by letting tests seed the city's generator.
