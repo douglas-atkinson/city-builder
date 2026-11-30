@@ -44,8 +44,6 @@ public:
 
 	Tile(const TileType tileType, const int cost, const int maxPopPerLevel, const int maxLevels);
 
-	void update();
-
 	/* Return a string containing the display cost of the tile */
 	std::string getCost() {
 		return std::to_string(this->cost);

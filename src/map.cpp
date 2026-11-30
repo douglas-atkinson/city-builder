@@ -9,6 +9,9 @@
 #include "map.h"
 #include "tile.h"
 
+/* Resources in the ground under each tile when a map is loaded (industry extracts them) */
+static constexpr int initialResources = 255;
+
 static bool isWhitelisted(const std::vector<TileType>& whitelist, TileType type) {
 	return std::find(whitelist.begin(), whitelist.end(), type) != whitelist.end();
 }
@@ -93,7 +96,7 @@ void Map::load(const std::string& filename, int width, int height, const TileAtl
 	this->height = height;
 
 	for (int pos = 0; pos < this->width * this->height; ++pos) {
-		this->resources.push_back(255);
+		this->resources.push_back(initialResources);
 		this->selected.push_back(0);
 
 		TileType tileType = TileType::VOID;   // stays VOID (grass) if the read fails

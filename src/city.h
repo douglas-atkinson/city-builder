@@ -15,7 +15,10 @@ private:
 	float timePerDay;
 
 	std::vector<int> shuffledTiles;
+
+	/* All the simulation's random numbers come from this generator (seeded randomly) */
 	std::mt19937 gen;
+	int randomBelow(int n);   // a random whole number from 0 to n - 1
 
 	// Number of residents who are not in a residential zone
 	double populationPool;
@@ -36,6 +39,30 @@ private:
 	const TileAtlas* tileAtlas;
 
 	double distributePool(double& pool, Tile& tile, double rate);
+
+	/* --- The day's passes, in the order update() runs them --- */
+
+	// 1. People and jobs: residential zones take people from the population pool,
+	//    shops and industry hire from the employment pool, industry extracts resources,
+	//    and full zones may grow. Returns the population living in zones
+	double distributePeople();
+	void growZone(Tile& tile);
+
+	// Group industry (and industry + homes) by region for passes 2 and 3
+	void groupZonesByRegion();
+	std::vector<std::vector<int>> industryByRegion;            // tile indices, in map order
+	std::vector<std::vector<int>> industryAndHomesByRegion;
+
+	// 2. Manufacturing: industry collects resources from connected industry and makes goods
+	void manufacture();
+
+	// 3. Trade: shops buy goods from connected industry and sell to connected residents.
+	//    Returns the day's revenue (before tax)
+	struct Revenue {
+		double commercial = 0;
+		double industrial = 0;
+	};
+	Revenue trade();
 
 	/* A value in the settings file (<city>_cfg.dat): its key, and the member it is read
 	 * into by load() and written from by save() */
