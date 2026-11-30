@@ -10,9 +10,11 @@ public:
 	explicit GameState(Game* game);
 	virtual ~GameState() = default;
 
-	virtual void draw(const float dt) = 0;
-	virtual void update(const float dt) = 0;
+	/* Called once per frame by Game::gameLoop(), in this order. Everything that changes
+	 * the state happens in handleInput() and update(); draw() only draws it. */
 	virtual void handleInput() = 0;
+	virtual void update(const float dt) = 0;
+	virtual void draw() const = 0;
 };
 
 #endif /* GAME_STATE_H */

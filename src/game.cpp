@@ -112,7 +112,7 @@ void Game::gameLoop() {
 		if (peekState() == nullptr) continue;   // handleInput() popped the last state
 		peekState()->update(dt);
 		this->window.clear(sf::Color::Black);
-		peekState()->draw(dt);
+		peekState()->draw();
 		this->window.display();
 	}
 }

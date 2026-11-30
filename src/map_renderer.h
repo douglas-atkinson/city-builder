@@ -25,6 +25,8 @@ struct TileArt {
 using TileArtAtlas = std::map<TileType, TileArt>;
 
 /* Draws a Map with a handful of draw calls instead of one per tile.
+ * Call update() once per frame (it advances the animations and builds the vertex arrays
+ * from the map), then draw it like any sf::Drawable (window.draw(mapRenderer)).
  *
  * Tiles used to be drawn one by one, back to front (row by row). The same picture is
  * produced by:
@@ -40,13 +42,12 @@ using TileArtAtlas = std::map<TileType, TileArt>;
  * tiles can sample a visible texel from both, so a few hundred border pixels may show the
  * neighbouring tile instead (invisible in practice). New tile art must keep the two
  * properties above (flat art inside the diamond, buildings taller than 1 tile). */
-class MapRenderer {
+class MapRenderer : public sf::Drawable {
 private:
 	struct TypeArt {
 		const sf::Texture* texture;
-		sf::IntRect frameSize;      // size of one frame (position 0, 0)
 		int height;                 // sprite height in tiles
-		std::vector<Animation> animations;
+		int variants;               // number of sprite sheet rows (animations)
 	};
 
 	/* Consecutive buildings sharing a texture: vertices [first, first + count) of tallVertices */
@@ -60,23 +61,23 @@ private:
 
 	std::map<TileType, TypeArt> art;
 
-	/* One animation clock per (tile type, variant) in use, shared by every tile showing
-	 * it. Created the first time that type and variant is drawn. */
+	/* One animation clock per (tile type, variant), shared by every tile showing it */
 	std::map<std::pair<TileType, int>, AnimationHandler> clocks;
 
-	/* Two triangles (6 vertices) per tile, rebuilt every frame */
+	/* Two triangles (6 vertices) per tile, rebuilt by update() */
 	std::map<TileType, std::vector<sf::Vertex>> flatVertices;   // one batch per flat tile type
 	std::vector<sf::Vertex> tallVertices;                       // buildings, back to front
 	std::vector<Run> tallRuns;
 
-	/* The clock for a tile type and variant; a new clock is started (advanced by dt) */
-	AnimationHandler& clockFor(TileType type, int variant, const TypeArt& typeArt, float dt);
-
 public:
 	MapRenderer(const TileArtAtlas& tileArt, int tileSize);
 
-	/* Advance the animations by dt and draw the map (in world coordinates) */
-	void draw(sf::RenderTarget& target, const Map& map, float dt);
+	/* Advance the animations by dt and rebuild the vertex arrays from the map
+	 * (tile types and variants, and which tiles are selected) */
+	void update(const Map& map, float dt);
+
+	/* Draw the map as of the last update(), in world coordinates */
+	void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 };
 
 #endif /* MAP_RENDERER_H */

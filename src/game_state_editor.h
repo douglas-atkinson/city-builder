@@ -39,7 +39,7 @@ private:
 	void alignGameViewToPixels();
 
 public:
-	void draw(const float dt) override;
+	void draw() const override;
 	void update(const float dt) override;
 	void handleInput() override;
 

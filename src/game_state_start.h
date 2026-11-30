@@ -16,9 +16,9 @@ private:
 	void loadgame();
 
 public:
-	virtual void draw(const float dt) override;
-	virtual void update(const float dt) override;
-	virtual void handleInput() override;
+	void draw() const override;
+	void update(const float dt) override;
+	void handleInput() override;
 
 	GameStateStart(Game* game);
 };

@@ -10,30 +10,20 @@ MapRenderer::MapRenderer(const TileArtAtlas& tileArt, int tileSize)
 	: tileSize(tileSize)
 {
 	for (const auto& [type, tile] : tileArt) {
-		this->art.insert_or_assign(type, TypeArt{
-			tile.texture,
-			sf::IntRect({ 0, 0 }, { tileSize * 2, tileSize * tile.height }),
-			tile.height,
-			tile.animations });
+		this->art.insert_or_assign(type, TypeArt{ tile.texture, tile.height, int(tile.animations.size()) });
+
+		/* A clock for each variant, showing that variant's animation from its first frame */
+		const sf::IntRect frameSize({ 0, 0 }, { tileSize * 2, tileSize * tile.height });
+		for (int variant = 0; variant < int(tile.animations.size()); ++variant) {
+			AnimationHandler& clock = this->clocks.try_emplace({ type, variant }, frameSize).first->second;
+			for (const auto& animation : tile.animations) clock.addAnim(animation);
+			clock.changeAnim(variant);
+		}
 	}
 }
 
-AnimationHandler& MapRenderer::clockFor(TileType type, int variant, const TypeArt& typeArt, float dt) {
-	const auto key = std::make_pair(type, variant);
-	auto found = this->clocks.find(key);
-	if (found != this->clocks.end()) return found->second;
-
-	/* New clock: start the variant's animation and advance it by this frame's dt,
-	 * as each tile's own animation used to be on the first frame it was drawn */
-	AnimationHandler& clock = this->clocks.try_emplace(key, typeArt.frameSize).first->second;
-	for (const auto& animation : typeArt.animations) clock.addAnim(animation);
-	clock.changeAnim(variant);
-	clock.update(dt);
-	return clock;
-}
-
-void MapRenderer::draw(sf::RenderTarget& target, const Map& map, float dt) {
-	/* Advance every existing animation clock once per frame */
+void MapRenderer::update(const Map& map, float dt) {
+	/* Advance every animation clock */
 	for (auto& [key, clock] : this->clocks) clock.update(dt);
 
 	for (auto& [type, vertices] : this->flatVertices) vertices.clear();
@@ -47,12 +37,12 @@ void MapRenderer::draw(sf::RenderTarget& target, const Map& map, float dt) {
 			const Tile& tile = map.tiles[pos];
 
 			const auto found = this->art.find(tile.tileType);
-			if (found == this->art.end() || found->second.animations.empty() || tile.tileVariant < 0) continue;
+			if (found == this->art.end() || found->second.variants == 0 || tile.tileVariant < 0) continue;
 			const TypeArt& typeArt = found->second;
 
 			/* A zone can grow one level past its last sprite row; it keeps showing the last row */
-			const int variant = std::min(tile.tileVariant, int(typeArt.animations.size()) - 1);
-			const sf::IntRect frame = this->clockFor(tile.tileType, variant, typeArt, dt).bounds;
+			const int variant = std::min(tile.tileVariant, typeArt.variants - 1);
+			const sf::IntRect frame = this->clocks.at({ tile.tileType, variant }).bounds;
 
 			/* Taller sprites stick up above the tile: their top-left is (height - 1) tiles higher */
 			const sf::Vector2f topLeft = map.tileToWorld(x, y) - sf::Vector2f(0.0f, float(this->tileSize * (typeArt.height - 1)));
@@ -79,8 +69,9 @@ void MapRenderer::draw(sf::RenderTarget& target, const Map& map, float dt) {
 			}
 		}
 	}
+}
 
-	sf::RenderStates states;
+void MapRenderer::draw(sf::RenderTarget& target, sf::RenderStates states) const {
 	for (const auto& [type, vertices] : this->flatVertices) {
 		if (vertices.empty()) continue;
 		states.texture = this->art.at(type).texture;

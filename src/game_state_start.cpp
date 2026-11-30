@@ -16,7 +16,7 @@ GameStateStart::GameStateStart(Game * game)
 	this->menu.show();
 }
 
-void GameStateStart::draw(const float dt) {
+void GameStateStart::draw() const {
 	this->game->window.setView(this->view);
 	this->game->window.clear(sf::Color::Black);
 	this->game->window.draw(this->game->background);

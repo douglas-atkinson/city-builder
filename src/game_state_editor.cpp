@@ -69,15 +69,14 @@ void GameStateEditor::alignGameViewToPixels() {
 	this->gameView.setCenter(topLeft + halfSize);
 }
 
-void GameStateEditor::draw(const float dt) {
+void GameStateEditor::draw() const {
 	this->game->window.clear(sf::Color::Black);
 
 	this->game->window.setView(this->guiView);
 	this->game->window.draw(this->game->background);
 
-	this->alignGameViewToPixels();   // covers every way the view changes: resize, pan, zoom
 	this->game->window.setView(this->gameView);
-	this->mapRenderer.draw(this->game->window, this->city.map, dt);
+	this->game->window.draw(this->mapRenderer);
 
 	this->game->window.setView(this->guiView);
 	/* Later ones are drawn on top: the menu and cost text can cover the info bar */
@@ -88,6 +87,13 @@ void GameStateEditor::draw(const float dt) {
 
 void GameStateEditor::update(const float dt) {
 	this->city.update(dt);
+
+	/* After everything that can change the map this frame (placing in handleInput(), zone
+	 * growth in city.update()), so the renderer shows the map as it is now */
+	this->mapRenderer.update(this->city.map, dt);
+
+	/* After handleInput(), which does every resize, pan, and zoom */
+	this->alignGameViewToPixels();
 
 	/* Update the info bar at the bottom of the screen */
 	this->infoBar.setEntryText(0, "Day: " + std::to_string(this->city.day));

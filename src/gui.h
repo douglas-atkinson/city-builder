@@ -77,7 +77,7 @@ public:
 	void setDimensions(sf::Vector2f dimensions);
 
 	// Draw the menu (if visible) at the Gui's position
-	virtual void draw(sf::RenderTarget& target, sf::RenderStates states) const;
+	void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 	void show();
 
