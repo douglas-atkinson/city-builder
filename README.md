@@ -402,12 +402,32 @@ city-builder/
     ├── game_state_editor.*     Editor state: map view, tile menu, selection and placing, info bar
     ├── city.*                  City: settings, simulation passes, zone growth, placing tiles, load/save (media/ or saves/)
     ├── gui.*                   GUI system: styles, menu entries, menus
-    ├── map.*                   Map: load/save, isometric projection, selection, connected regions, road directions (no drawing)
+    ├── map.*                   Map: load/save, isometric projection, selection, connected regions, road directions (no SFML)
     ├── map_renderer.*          TileArt (how a tile type looks) and MapRenderer (draws a Map in a few batches)
     ├── texture_manager.*       Loads textures once and hands out references by name
     ├── animation_handler.*     Sprite-sheet animation (frame selection over time)
-    └── tile.*                  Map tile game data only: type, variant, region, cost, population, production (no SFML, no display text)
+    ├── tile.*                  Map tile game data only: type, variant, region, cost, population, production (no SFML, no display text)
+    └── vec2.h                  Vec2i / Vec2f: tile and world coordinates for the game logic (no SFML)
 ```
+
+### Layers
+
+The code is in three layers:
+
+| Layer | Files | Uses SFML? |
+|-------|-------|------------|
+| **Game logic**: the city, its map and tiles, the simulation, placement rules, saving | `tile.*`, `map.*`, `city.*`, `vec2.h` | No |
+| **Drawing**: how tiles look, drawing the map, menus, textures, animation | `map_renderer.*`, `gui.*`, `texture_manager.*`, `animation_handler.*` | Yes |
+| **Glue**: the window, the main loop, and the states that turn input into calls on the game logic and hand its data to the drawing code | `game.*`, `game_state*.*`, `main.cpp` | Yes |
+
+- **The game logic doesn't depend on SFML.** `tile.cpp`, `map.cpp`, and `city.cpp` compile
+  without SFML's headers. It could be tested, or reused with a different graphics library,
+  on its own.
+- **Coordinates:** the game logic uses `Vec2i` (map tile coordinates) and `Vec2f` (world
+  coordinates) from `vec2.h`. They are converted to and from SFML's vectors only at the
+  boundary:
+  - the editor's `tileAt(pixel)` turns a mouse position into a tile, through the camera
+  - `MapRenderer` turns `Map::tileToWorld()` into vertex positions
 
 ### How it fits together
 
@@ -445,8 +465,8 @@ city-builder/
   3. snaps the camera to whole screen pixels (avoids dotted seams between tiles)
   4. refreshes the info bar
 - When you drag with the left button:
-  1. The editor converts the mouse position to map tile coordinates with
-     `Map::worldToTile()`.
+  1. The editor converts the mouse position to map tile coordinates with `tileAt()`, which
+     goes through the camera (`gameView`) and then `Map::worldToTile()`.
   2. It calls `City::selectForPlacing()`. That applies the placement rules and calls
      `Map::select()`, which marks each tile in `Map::selected` as selected or invalid.
      `MapRenderer` shades those tiles, and `City::selectionCost()` gives the cost shown next
@@ -528,9 +548,21 @@ screenshots pixel for pixel.
      - `const` getters
      - fewer headers included
      - builds with no warnings at `/W4`, now on by default
+6. **The game logic no longer uses SFML.** `Map` and `City` use the small `Vec2i` / `Vec2f`
+   types from `vec2.h` instead of `sf::Vector2i` / `sf::Vector2f`, and convert only where
+   they meet SFML (see [Layers](#layers)). `tile.cpp`, `map.cpp`, and `city.cpp` compile
+   without SFML's include folder. A seeded 730-day test gives identical results and saves.
 
-The screenshot checks post their mouse and keyboard input straight to the game window, so
-using the computer during a check can't disturb it.
+That completes the planned improvements. Across all of them:
+- The map is drawn with a handful of draw calls instead of 4,096.
+- Each tile takes 40 bytes instead of 384.
+- A simulated day takes about a tenth of the time.
+- The game logic is separate from SFML.
+- The game still looks and behaves the same.
+
+The screenshot checks post their mouse and keyboard input straight to the game window, and
+move the window away from the real mouse pointer first, so using the computer during a check
+can't disturb it.
 
 ## Roadmap
 
@@ -538,5 +570,4 @@ using the computer during a check can't disturb it.
 - An on-screen "saved" message instead of only the console
 - More HUD: tax controls, a pause / speed control, and messages
 - Immigration, so the population can keep growing after the starting pool is used up
-- Keep the remaining SFML types (`sf::Vector2i` / `sf::Vector2f` coordinates) out of `Map`
-  and `City`, so the game logic doesn't depend on SFML at all
+- Automated tests for the game logic. It doesn't use SFML, so tests can run without a window.
