@@ -15,12 +15,27 @@ static const TileType menuTiles[] = {
 	TileType::COMMERCIAL, TileType::INDUSTRIAL, TileType::ROAD
 };
 
+/* The name shown for a tile type in the tile menu and the info bar */
+static std::string tileName(TileType type) {
+	switch (type) {
+	default:
+	case TileType::VOID:			return "Void";
+	case TileType::GRASS:			return "Flatten";   // placing grass clears the land
+	case TileType::FOREST:			return "Forest";
+	case TileType::WATER:			return "Water";
+	case TileType::RESIDENTIAL:		return "Residential Zone";
+	case TileType::COMMERCIAL:		return "Commercial Zone";
+	case TileType::INDUSTRIAL:		return "Industrial Zone";
+	case TileType::ROAD:			return "Road";
+	}
+}
+
 /* Tile menu entries: one per menuTiles[] tile, labelled with its name and cost, e.g. "Road $100".
  * Entries are picked by index (see handleInput), so their messages are not used. */
-static std::vector<std::pair<std::string, std::string>> tileMenuEntries(TileAtlas& tileAtlas) {
+static std::vector<std::pair<std::string, std::string>> tileMenuEntries(const TileAtlas& tileAtlas) {
 	std::vector<std::pair<std::string, std::string>> entries;
 	for (const TileType type : menuTiles) {
-		entries.emplace_back(tileTypeToStr(type) + " $" + tileAtlas.at(type).getCost(), "");
+		entries.emplace_back(tileName(type) + " $" + std::to_string(tileAtlas.at(type).cost), "");
 	}
 	return entries;
 }
@@ -100,7 +115,7 @@ void GameStateEditor::update(const float dt) {
 	this->infoBar.setEntryText(1, "$" + std::to_string(long(this->city.funds)));
 	this->infoBar.setEntryText(2, std::to_string(long(this->city.population)) + " (" + std::to_string(long(this->city.getHomeless())) + ")");
 	this->infoBar.setEntryText(3, std::to_string(long(this->city.employable)) + " (" + std::to_string(long(this->city.getUnemployed())) + ")");
-	this->infoBar.setEntryText(4, tileTypeToStr(this->currentTile));
+	this->infoBar.setEntryText(4, tileName(this->currentTile));
 }
 
 void GameStateEditor::handleInput() {

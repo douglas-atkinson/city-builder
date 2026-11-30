@@ -1,15 +1,13 @@
 #ifndef TILE_H
 #define TILE_H
 
-#include <string>
 #include <map>
 
-/* Game data for one map tile. No SFML here: how a tile type looks (texture, animations)
- * is in TileArt (map_renderer.h), and MapRenderer draws the map. */
+/* Game data for one map tile. No SFML or display text here: how a tile type looks
+ * (texture, animations) is in TileArt (map_renderer.h), MapRenderer draws the map, and
+ * the editor names tile types for its menu and info bar. */
 
 enum class TileType { VOID, GRASS, FOREST, WATER, RESIDENTIAL, COMMERCIAL, INDUSTRIAL, ROAD };
-
-std::string tileTypeToStr(TileType type);
 
 class Tile;
 
@@ -43,13 +41,6 @@ public:
 	float storedGoods;
 
 	Tile(const TileType tileType, const int cost, const int maxPopPerLevel, const int maxLevels);
-
-	/* Return a string containing the display cost of the tile */
-	std::string getCost() {
-		return std::to_string(this->cost);
-	}
 };
-
-
 
 #endif /* TILE_H */
