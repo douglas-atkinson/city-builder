@@ -51,6 +51,10 @@ cmake --build build
 The executable is written to `build/bin/` (with a multi-config generator such as the Visual
 Studio generator it is `build/bin/<Config>/`).
 
+The project's own code is compiled with extra warnings: `/W4` on MSVC, `-Wall -Wextra` on GCC
+and Clang. It currently builds with no warnings. SFML's headers are treated as system headers,
+so they add none.
+
 ## Running
 
 The game loads everything it needs from a `media/` folder relative to the working directory:
@@ -156,19 +160,19 @@ Along the bottom of the editor, from left to right:
 advances one day every second, in three passes over the tiles, which are visited in a random
 order shuffled once when the editor opens:
 
-1. **People and jobs.**
+1. **People and jobs** (`distributePeople()`).
    - Residential zones take up to 4 people per day from the population pool (the homeless),
      and their population changes with the birth and death rates.
    - Commercial and industrial zones hire from the employment pool (the unemployed). Higher
      taxes make them less likely to hire.
    - Industrial zones also extract resources from the ground. Each tile starts with 255.
-2. **Manufacturing.** Industrial zones collect resources from other industrial zones in the
-   same road-connected region and turn them into goods.
-3. **Trade.** Commercial zones buy goods from connected industry. Their revenue depends on the
-   goods they get and on how many residents live in their region.
+2. **Manufacturing** (`manufacture()`). Industrial zones collect resources from other
+   industrial zones in the same road-connected region and turn them into goods.
+3. **Trade** (`trade()`). Commercial zones buy goods from connected industry. Their revenue
+   depends on the goods they get and on how many residents live in their region.
 
 Zones whose population is at its limit occasionally grow to the next building level, which
-raises the limit. Tax income is added up as `earnings` each day, and every 30 days the
+raises the limit (`growZone()`: a 1% chance per day at level 0, less at higher levels). Tax income is added up as `earnings` each day, and every 30 days the
 earnings are added to `funds`. Income comes from three taxes, each 5% by default:
 
 - residential tax on housed residents
@@ -182,6 +186,17 @@ At the start of each day's manufacturing and trade passes, the zones are grouped
 keeping map order. Each zone then only looks at the zones in its own region, instead of
 scanning the whole map. It sees the same zones in the same order as a full scan would, so the
 results are the same.
+
+The simulation's numbers have names at the top of `city.cpp`, so they are easy to find and
+tune:
+- `daysPerMonth` (30) and `hireChancePercent` (15)
+- `maxPeopleMovingPerDay` (4)
+- `goodsPrice` (100) and `incomePerResident` (15)
+- `zoneGrowthChance`
+- the shop revenue constants
+
+All random numbers come from one `std::mt19937`, seeded randomly, so every run plays out a
+little differently.
 
 The supplied `city_cfg.dat` starts the city with **$10000** and **500 homeless residents**
 (`populationPool=500`). They move into residential zones as soon as you build some. Change
@@ -209,7 +224,11 @@ A text file of `key=value` lines. Keys that are missing keep their defaults:
 | `birthRate`, `deathRate` | Daily birth and death rates | 0.00055, 0.00023 |
 | `residentialTax`, `commercialTax`, `industrialTax` | Tax rates | 0.05 each |
 
-If the file is missing, an error is printed to the console and the map is empty.
+If the file is missing, an error is printed to the console and the map is empty. Unknown keys
+are ignored.
+
+Loading and saving both use one table of keys, `City::settings()`. To add a setting, add one
+line there. `width` and `height` are handled separately because they describe the map.
 
 ### `city_map.dat` – tiles
 
@@ -230,6 +249,18 @@ Tile types are set up in `Game::loadTiles()` (`game.cpp`). Each type gets its ga
 | Industrial | `industrial.png` | 2 tiles | 4 building levels, 50 workers per level |
 | Road | `road.png` | 1 tile | 11 variants, chosen by neighbouring roads |
 
+A road's variant comes from which of its four neighbours (left, right, up, down) are roads,
+looked up in a 16-entry table in `Map::updateDirection()`:
+
+| Variant | Shape |
+|---------|-------|
+| 0, 1 | straight (along x, along y) |
+| 2 | crossroads |
+| 3–6 | corners |
+| 7–10 | T-junctions |
+
+A road with no road neighbours keeps its variant.
+
 The file is raw binary with no header: width × height tile records, row by row, 24 bytes each
 (native byte order, little-endian on x86/x64):
 
@@ -240,6 +271,10 @@ The file is raw binary with no header: width × height tile records, row by row,
 | Transport region | `int` | 4 |
 | Population | `double` | 8 |
 | Stored goods | `float` | 4 |
+
+`map.cpp` reads and writes these fields with two small helpers, `readValue()` and
+`writeValue()`. A `static_assert` checks that `int`, `float`, and `double` have the sizes this
+format assumes.
 
 ## Saving and loading
 
@@ -365,13 +400,13 @@ city-builder/
     ├── game_state.h / .cpp     Abstract base class for game states
     ├── game_state_start.*      Start screen state with the Load Game menu
     ├── game_state_editor.*     Editor state: map view, tile menu, selection and placing, info bar
-    ├── city.*                  City: settings, simulation, placing tiles (bulldoze), load/save (media/ or saves/)
+    ├── city.*                  City: settings, simulation passes, zone growth, placing tiles, load/save (media/ or saves/)
     ├── gui.*                   GUI system: styles, menu entries, menus
     ├── map.*                   Map: load/save, isometric projection, selection, connected regions, road directions (no drawing)
     ├── map_renderer.*          TileArt (how a tile type looks) and MapRenderer (draws a Map in a few batches)
     ├── texture_manager.*       Loads textures once and hands out references by name
     ├── animation_handler.*     Sprite-sheet animation (frame selection over time)
-    └── tile.*                  Map tile game data: type, variant, region, cost, population, production (no SFML)
+    └── tile.*                  Map tile game data only: type, variant, region, cost, population, production (no SFML, no display text)
 ```
 
 ### How it fits together
@@ -466,6 +501,36 @@ screenshots pixel for pixel.
    - **Skipped:** refreshing the info bar only when its values change. SFML already skips
      rebuilding text that hasn't changed, so the saving would have been about 50 µs per
      frame.
+5. Smaller improvements, each checked against the previous code:
+   - **Road directions from a lookup table.** A 4-bit neighbour mask and a 16-entry table
+     replace a 3×3 grid and a 15-branch `if` chain. Identical results on 200 random maps
+     (400,244 roads).
+   - **Iterative region search.** An explicit stack replaces recursion. Identical regions
+     on 300 random maps. A 512 × 512 connected area used to overflow the stack; it now
+     works.
+   - **One key table for the settings file.** It drives both loading and saving. Identical
+     files with every key, an unknown key, and a missing value.
+   - **Simulation tidied:**
+     - named constants
+     - `City::update()` split into named passes
+     - zone growth moved from `Tile` to `City`
+     - one random number generator instead of `rand()`
+     
+     Exactly the same results before the switch from `rand()`. After it, the results
+     match statistically over 12 seeds.
+   - **Display text out of `Tile`.** Tile names and costs are formatted by the editor, so
+     `Tile` is pure data.
+   - **Typed helpers for the binary map file** instead of `(char*)` casts. Identical output
+     for the real map, a truncated file, and random bytes.
+   - **Style:**
+     - no `this->`
+     - functional casts instead of C-style casts
+     - `const` getters
+     - fewer headers included
+     - builds with no warnings at `/W4`, now on by default
+
+The screenshot checks post their mouse and keyboard input straight to the game window, so
+using the computer during a check can't disturb it.
 
 ## Roadmap
 
@@ -473,12 +538,5 @@ screenshots pixel for pixel.
 - An on-screen "saved" message instead of only the console
 - More HUD: tax controls, a pause / speed control, and messages
 - Immigration, so the population can keep growing after the starting pool is used up
-- More code improvements:
-  - road directions from a lookup table
-  - an iterative region search
-  - one key table for the settings file
-  - named simulation constants and one random number generator
-  - display text out of `Tile`
-  - small binary read/write helpers
-  - style tidy-ups
-  - keeping the remaining SFML types out of `Map` and `City`
+- Keep the remaining SFML types (`sf::Vector2i` / `sf::Vector2f` coordinates) out of `Map`
+  and `City`, so the game logic doesn't depend on SFML at all
