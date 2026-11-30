@@ -65,7 +65,7 @@ City::City()
 
 City::City(std::string cityName, int tileSize, const TileAtlas& tileAtlas)
     : City() {
-    this->map.tileSize = tileSize;
+    map.tileSize = tileSize;
     load(cityName, tileAtlas);
 }
 
@@ -87,8 +87,8 @@ const std::vector<City::Setting>& City::settings() {
     return table;
 }
 
-void City::load(std::string cityName, const TileAtlas& tileAtlas) {
-    this->tileAtlas = &tileAtlas;
+void City::load(std::string cityName, const TileAtlas& atlas) {
+    tileAtlas = &atlas;
 
     int width = 0;
     int height = 0;
@@ -132,13 +132,13 @@ void City::load(std::string cityName, const TileAtlas& tileAtlas) {
 
     inputFile.close();
 
-    this->map.load(dir + cityName + "_map.dat", width, height, tileAtlas);
+    map.load(dir + cityName + "_map.dat", width, height, atlas);
     tileChanged();
 }
 
 bool City::save(std::string cityName) {
     /* Never overwrite the city files with an empty map (e.g. after a failed load) */
-    if (this->map.tiles.empty()) {
+    if (map.tiles.empty()) {
         std::cerr << "Not saving city \"" << cityName << "\": the map is empty\n";
         return false;
     }
@@ -160,8 +160,8 @@ bool City::save(std::string cityName) {
     }
     outputFile << std::setprecision(10);   // the default (6 digits) would round funds and populations
 
-    outputFile << "width=" << this->map.width << std::endl;
-    outputFile << "height=" << this->map.height << std::endl;
+    outputFile << "width=" << map.width << std::endl;
+    outputFile << "height=" << map.height << std::endl;
     for (const Setting& setting : settings()) {
         std::visit([&](auto member) { outputFile << setting.key << "=" << this->*member << std::endl; }, setting.member);
     }
@@ -172,7 +172,7 @@ bool City::save(std::string cityName) {
         return false;
     }
 
-    if (!this->map.save(mapFile)) return false;
+    if (!map.save(mapFile)) return false;
 
     std::cout << "Saved city to " << cfgFile << " and " << mapFile << std::endl;
     return true;
@@ -180,72 +180,72 @@ bool City::save(std::string cityName) {
 
 void City::update(float dt) {
     /* Update the game time: a new day starts every timePerDay seconds */
-    this->currentTime += dt;
-    if (this->currentTime < this->timePerDay) return;
+    currentTime += dt;
+    if (currentTime < timePerDay) return;
     ++day;
-    this->currentTime = 0.0;
+    currentTime = 0.0;
     if (day % daysPerMonth == 0) {
-        this->funds += this->earnings;
-        this->earnings = 0;
+        funds += earnings;
+        earnings = 0;
     }
 
     /* The day's passes over the tiles (each visits them in the shuffled order) */
-    double popTotal = this->distributePeople();
-    this->groupZonesByRegion();
-    this->manufacture();
-    const Revenue revenue = this->trade();
+    double popTotal = distributePeople();
+    groupZonesByRegion();
+    manufacture();
+    const Revenue revenue = trade();
 
     /* Adjust population pool for births and deaths */
-    this->populationPool += this->populationPool * (this->birthRate - this->deathRate);
-    popTotal += this->populationPool;
+    populationPool += populationPool * (birthRate - deathRate);
+    popTotal += populationPool;
 
     /* Adjust the employment pool for the changing population (people of working age
      * join it whether the population grew or shrank) */
-    const float newWorkers = std::abs(float((popTotal - this->population) * this->propCanWork));
-    this->employmentPool += newWorkers;
-    this->employable += newWorkers;
-    if (this->employmentPool < 0) this->employmentPool = 0;
-    if (this->employable < 0) this->employable = 0;
+    const float newWorkers = std::abs(float((popTotal - population) * propCanWork));
+    employmentPool += newWorkers;
+    employable += newWorkers;
+    if (employmentPool < 0) employmentPool = 0;
+    if (employable < 0) employable = 0;
 
     /* Update the city population */
-    this->population = popTotal;
+    population = popTotal;
 
     /* Calculate city income from tax */
-    this->earnings = (this->population - this->populationPool) * incomePerResident * this->residentialTax;
-    this->earnings += revenue.commercial * this->commercialTax;
-    this->earnings += revenue.industrial * this->industrialTax;
+    earnings = (population - populationPool) * incomePerResident * residentialTax;
+    earnings += revenue.commercial * commercialTax;
+    earnings += revenue.industrial * industrialTax;
 }
 
 double City::distributePeople() {
     double popTotal = 0;
 
-    for (int i = 0; i < this->map.tiles.size(); ++i) {
-        Tile& tile = this->map.tiles[this->shuffledTiles[i]];
+    for (int i = 0; i < map.tiles.size(); ++i) {
+        Tile& tile = map.tiles[shuffledTiles[i]];
 
         if (tile.tileType == TileType::RESIDENTIAL) {
             /* Redistribute the pool and increase the population total by the tile's population */
-            this->distributePool(this->populationPool, tile, this->birthRate - this->deathRate);
+            distributePool(populationPool, tile, birthRate - deathRate);
 
             popTotal += tile.population;
         }
         else if (tile.tileType == TileType::COMMERCIAL) {
             /* Hire people */
-            if (this->randomBelow(100) < hireChancePercent * (1.0 - this->commercialTax))
-                this->distributePool(this->employmentPool, tile, 0.00);
+            if (randomBelow(100) < hireChancePercent * (1.0 - commercialTax))
+                distributePool(employmentPool, tile, 0.00);
         }
         else if (tile.tileType == TileType::INDUSTRIAL) {
             /* Extract resources from the ground (more likely the bigger the city) */
-            const int pos = this->shuffledTiles[i];   // this tile's index (the loop visits tiles in shuffled order)
-            if (this->map.resources[pos] > 0 && this->randomBelow(100) < this->population) {
+            const int pos = shuffledTiles[i];   // this tile's index (the loop visits tiles in shuffled order)
+            if (map.resources[pos] > 0 && randomBelow(100) < population) {
                 ++tile.production;
-                --this->map.resources[pos];
+                --map.resources[pos];
             }
             /* Hire people */
-            if (this->randomBelow(100) < hireChancePercent * (1.0 - this->industrialTax))
-                this->distributePool(this->employmentPool, tile, 0.0);
+            if (randomBelow(100) < hireChancePercent * (1.0 - industrialTax))
+                distributePool(employmentPool, tile, 0.0);
         }
 
-        this->growZone(tile);
+        growZone(tile);
     }
 
     return popTotal;
@@ -259,7 +259,7 @@ void City::growZone(Tile& tile) {
         tile.population == tile.maxPopPerLevel * (tile.tileVariant + 1) &&
         tile.tileVariant < tile.maxLevels) {
 
-        if (this->randomBelow(zoneGrowthRollRange) < zoneGrowthChance / (tile.tileVariant + 1)) ++tile.tileVariant;
+        if (randomBelow(zoneGrowthRollRange) < zoneGrowthChance / (tile.tileVariant + 1)) ++tile.tileVariant;
     }
 }
 
@@ -270,35 +270,35 @@ void City::groupZonesByRegion() {
      * the same. (Tile types and regions don't change during the day. Regions are always
      * >= 0: tileChanged() recomputes them on load and whenever tiles change.) */
     int maxRegion = 0;
-    for (const Tile& tile : this->map.tiles) maxRegion = std::max(maxRegion, tile.region);
+    for (const Tile& tile : map.tiles) maxRegion = std::max(maxRegion, tile.region);
 
     /* Reuse the lists from the previous day */
-    this->industryByRegion.resize(maxRegion + 1);
-    this->industryAndHomesByRegion.resize(maxRegion + 1);
-    for (auto& list : this->industryByRegion) list.clear();
-    for (auto& list : this->industryAndHomesByRegion) list.clear();
+    industryByRegion.resize(maxRegion + 1);
+    industryAndHomesByRegion.resize(maxRegion + 1);
+    for (auto& list : industryByRegion) list.clear();
+    for (auto& list : industryAndHomesByRegion) list.clear();
 
-    for (int pos = 0; pos < int(this->map.tiles.size()); ++pos) {
-        const Tile& tile = this->map.tiles[pos];
+    for (int pos = 0; pos < int(map.tiles.size()); ++pos) {
+        const Tile& tile = map.tiles[pos];
         if (tile.tileType == TileType::INDUSTRIAL) {
-            this->industryByRegion[tile.region].push_back(pos);
-            this->industryAndHomesByRegion[tile.region].push_back(pos);
+            industryByRegion[tile.region].push_back(pos);
+            industryAndHomesByRegion[tile.region].push_back(pos);
         }
         else if (tile.tileType == TileType::RESIDENTIAL) {
-            this->industryAndHomesByRegion[tile.region].push_back(pos);
+            industryAndHomesByRegion[tile.region].push_back(pos);
         }
     }
 }
 
 void City::manufacture() {
-    for (int i = 0; i < this->map.tiles.size(); ++i) {
-        Tile& tile = this->map.tiles[this->shuffledTiles[i]];
+    for (int i = 0; i < map.tiles.size(); ++i) {
+        Tile& tile = map.tiles[shuffledTiles[i]];
 
         if (tile.tileType == TileType::INDUSTRIAL) {
             int receivedResources = 0;
             /* Receive resources from smaller and connected zones (industry in the same region) */
-            for (const int pos2 : this->industryByRegion[tile.region]) {
-                Tile& tile2 = this->map.tiles[pos2];
+            for (const int pos2 : industryByRegion[tile.region]) {
+                Tile& tile2 = map.tiles[pos2];
                 if (tile2.production > 0) {
                     ++receivedResources;
                     --tile2.production;
@@ -314,8 +314,8 @@ void City::manufacture() {
 City::Revenue City::trade() {
     Revenue revenue;
 
-    for (int i = 0; i < this->map.tiles.size(); ++i) {
-        Tile& tile = this->map.tiles[this->shuffledTiles[i]];
+    for (int i = 0; i < map.tiles.size(); ++i) {
+        Tile& tile = map.tiles[shuffledTiles[i]];
 
         if (tile.tileType == TileType::COMMERCIAL) {
             int receivedGoods = 0;
@@ -323,8 +323,8 @@ City::Revenue City::trade() {
             /* Buy goods from connected industry, and count connected residents as customers,
              * until the shop has all the goods it can take (industry and homes in the same
              * region, in map order: residents after that point are not counted) */
-            for (const int pos2 : this->industryAndHomesByRegion[tile.region]) {
-                Tile& tile2 = this->map.tiles[pos2];
+            for (const int pos2 : industryAndHomesByRegion[tile.region]) {
+                Tile& tile2 = map.tiles[pos2];
                 if (tile2.tileType == TileType::INDUSTRIAL && tile2.storedGoods > 0) {
                     while (tile2.storedGoods > 0 && receivedGoods != tile.tileVariant + 1) {
                         --tile2.storedGoods;
@@ -338,7 +338,7 @@ City::Revenue City::trade() {
                 if (receivedGoods == tile.tileVariant + 1) break;
             }
             /* Calculate the overall revenue for the tile */
-            tile.production = (receivedGoods * goodsPrice + this->randomBelow(shopRevenueNoise)) * (1.0 - this->commercialTax);
+            tile.production = float((receivedGoods * goodsPrice + randomBelow(shopRevenueNoise)) * (1.0 - commercialTax));
 
             revenue.commercial += tile.production * maxCustomers * tile.population / shopRevenueScale;
         }
@@ -363,70 +363,70 @@ static std::vector<TileType> placementBlacklist(TileType type) {
 }
 
 void City::selectForPlacing(sf::Vector2i start, sf::Vector2i end, TileType type) {
-    this->map.clearSelected();
-    this->map.select(start, end, placementBlacklist(type));
+    map.clearSelected();
+    map.select(start, end, placementBlacklist(type));
 }
 
 int City::selectionCost(TileType type) const {
-    return this->tileAtlas->at(type).cost * this->map.numSelected;
+    return tileAtlas->at(type).cost * map.numSelected;
 }
 
 bool City::placeOnSelection(TileType type) {
-    const int cost = this->selectionCost(type);
-    if (this->funds < cost) return false;
+    const int cost = selectionCost(type);
+    if (funds < cost) return false;
 
-    this->bulldoze(this->tileAtlas->at(type));
-    this->funds -= cost;
-    this->tileChanged();
+    bulldoze(tileAtlas->at(type));
+    funds -= cost;
+    tileChanged();
     return true;
 }
 
 void City::bulldoze(const Tile & tile) {
     // Replace the selected tiles on the map with the tile and
     // update populations etc accordingly 
-    for (int pos = 0; pos < this->map.width * this->map.height; ++pos) {
-        if (this->map.selected[pos] == 1) {
-            if (this->map.tiles[pos].tileType == TileType::RESIDENTIAL) {
-                this->populationPool += this->map.tiles[pos].population;
+    for (int pos = 0; pos < map.width * map.height; ++pos) {
+        if (map.selected[pos] == 1) {
+            if (map.tiles[pos].tileType == TileType::RESIDENTIAL) {
+                populationPool += map.tiles[pos].population;
             }
-            else if (this->map.tiles[pos].tileType == TileType::COMMERCIAL) {
-                this->employmentPool += this->map.tiles[pos].population;
+            else if (map.tiles[pos].tileType == TileType::COMMERCIAL) {
+                employmentPool += map.tiles[pos].population;
             }
-            else if (this->map.tiles[pos].tileType == TileType::INDUSTRIAL) {
-                this->employmentPool += this->map.tiles[pos].population;
+            else if (map.tiles[pos].tileType == TileType::INDUSTRIAL) {
+                employmentPool += map.tiles[pos].population;
             }
-            this->map.tiles[pos] = tile;
+            map.tiles[pos] = tile;
         }
     }
 }
 
 int City::randomBelow(int n) {
-    return std::uniform_int_distribution<int>(0, n - 1)(this->gen);
+    return std::uniform_int_distribution<int>(0, n - 1)(gen);
 }
 
 void City::shuffleTiles() {
-    while (this->shuffledTiles.size() < this->map.tiles.size()) {
-        this->shuffledTiles.push_back(0);
+    while (shuffledTiles.size() < map.tiles.size()) {
+        shuffledTiles.push_back(0);
     }
     std::iota(shuffledTiles.begin(), shuffledTiles.end(), 0);   // tile indices 0 .. size-1
     std::shuffle(shuffledTiles.begin(), shuffledTiles.end(), gen);
 }
 
 void City::tileChanged() {
-    this->map.updateDirection(TileType::ROAD);
-    this->map.findConnectedRegions(
+    map.updateDirection(TileType::ROAD);
+    map.findConnectedRegions(
         {
             TileType::ROAD, TileType::RESIDENTIAL,
             TileType::COMMERCIAL, TileType::INDUSTRIAL
         });
 }
 
-double City::getHomeless() {
-    return this->populationPool;
+double City::getHomeless() const {
+    return populationPool;
 }
 
-double City::getUnemployed() {
-    return this->employmentPool;
+double City::getUnemployed() const {
+    return employmentPool;
 }
 
 double City::distributePool(double& pool, Tile& tile, double rate) {
@@ -434,11 +434,12 @@ double City::distributePool(double& pool, Tile& tile, double rate) {
 
     int maxPop = tile.maxPopPerLevel * (tile.tileVariant + 1);
 
-    /* If there is room in the zone, move up to 4 people from the pool into the zone */
+    /* If there is room in the zone, move up to 4 people from the pool into the zone
+     * (whole people: the counts are truncated to int) */
     if (pool > 0) {
-        int moving = maxPop - tile.population;
+        int moving = int(maxPop - tile.population);
         if (moving > moveRate) moving = moveRate;
-        if (pool - moving < 0) moving = pool;
+        if (pool - moving < 0) moving = int(pool);
         pool -= moving;
         tile.population += moving;
     }

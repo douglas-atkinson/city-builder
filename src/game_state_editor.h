@@ -4,6 +4,7 @@
 #include <SFML/Graphics.hpp>
 
 #include "game_state.h"
+#include "gui.h"
 #include "map.h"
 #include "tile.h"
 #include "city.h"

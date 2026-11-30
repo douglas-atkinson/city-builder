@@ -17,13 +17,14 @@ FetchContent_MakeAvailable(SFML)
 # Add the source files from src/
 file(GLOB CITYBUILDER_SRC CONFIGURE_DEPENDS
     "src/*.h"
-    "src/*.hpp"
     "src/*.cpp"
 )
 
 add_executable(CityBuilder ${CITYBUILDER_SRC})
 
 target_compile_features(CityBuilder PRIVATE cxx_std_20)
+# Show all useful warnings for our code (SFML's headers are SYSTEM, so they add none)
+target_compile_options(CityBuilder PRIVATE "$<IF:$<CXX_COMPILER_ID:MSVC>,/W4,-Wall;-Wextra>")
 target_link_libraries(CityBuilder PRIVATE SFML::Graphics SFML::Window SFML::System)
 
 # Copy media/ next to the executable so relative paths like "media/background.png" resolve.

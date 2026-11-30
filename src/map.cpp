@@ -40,22 +40,22 @@ void Map::labelRegion(const std::vector<TileType>& whitelist, int start, int lab
 	/* Flood fill with an explicit stack (not recursion, which could run out of stack on a
 	 * large connected area). Tiles are labelled when pushed, so each is pushed only once. */
 	std::vector<int> stack{ start };
-	this->tiles[start].region = label;
+	tiles[start].region = label;
 
 	while (!stack.empty()) {
 		const int pos = stack.back();
 		stack.pop_back();
-		const int x = pos % this->width;
-		const int y = pos / this->width;
+		const int x = pos % width;
+		const int y = pos / width;
 
 		/* The four neighbours: left, down, right, up */
 		const sf::Vector2i neighbours[] = { { x - 1, y }, { x, y + 1 }, { x + 1, y }, { x, y - 1 } };
 		for (const sf::Vector2i n : neighbours) {
-			if (n.x < 0 || n.x >= this->width || n.y < 0 || n.y >= this->height) continue;
-			Tile& tile = this->tiles[n.y * this->width + n.x];
+			if (n.x < 0 || n.x >= width || n.y < 0 || n.y >= height) continue;
+			Tile& tile = tiles[n.y * width + n.x];
 			if (tile.region != 0 || !isWhitelisted(whitelist, tile.tileType)) continue;
 			tile.region = label;
-			stack.push_back(n.y * this->width + n.x);
+			stack.push_back(n.y * width + n.x);
 		}
 	}
 }
@@ -66,25 +66,25 @@ void Map::select(sf::Vector2i start, sf::Vector2i end, std::vector<TileType> bla
 	if (end.x < start.x) std::swap(start.x, end.x);
 
 	// Clamp in range
-	if (end.x >= this->width)		end.x = this->width - 1;
+	if (end.x >= width)		end.x = width - 1;
 	else if (end.x < 0)				end.x = 0;
-	if (end.y >= this->height)		end.y = this->height - 1;
+	if (end.y >= height)		end.y = height - 1;
 	else if (end.y < 0)				end.y = 0;
-	if (start.x >= this->width)		start.x = this->width - 1;
+	if (start.x >= width)		start.x = width - 1;
 	else if (start.x < 0)			start.x = 0;
-	if (start.y >= this->height)	start.y = this->height - 1;
+	if (start.y >= height)	start.y = height - 1;
 	else if (start.y < 0)			start.y = 0;
 
 	for (int y = start.y; y <= end.y; ++y) {
 		for (int x = start.x; x <= end.x; ++x) {
 			// Check if the tile type is in the blacklist. If it is,
 			// mark it as invalid, otherwise select it
-			this->selected[y * this->width + x] = 1;
-			++this->numSelected;
+			selected[y * width + x] = 1;
+			++numSelected;
 			for (auto type : blacklist) {
-				if (this->tiles[y * this->width + x].tileType == type) {
-					this->selected[y * this->width + x] = 2;
-					--this->numSelected;
+				if (tiles[y * width + x].tileType == type) {
+					selected[y * width + x] = 2;
+					--numSelected;
 					break;
 				}
 			}
@@ -93,17 +93,17 @@ void Map::select(sf::Vector2i start, sf::Vector2i end, std::vector<TileType> bla
 }
 
 void Map::clearSelected() {
-	for (auto& tile : this->selected) tile = 0;
-	this->numSelected = 0;
+	for (auto& tile : selected) tile = 0;
+	numSelected = 0;
 }
 
-void Map::load(const std::string& filename, int width, int height, const TileAtlas& tileAtlas) {
+void Map::load(const std::string& filename, int mapWidth, int mapHeight, const TileAtlas& tileAtlas) {
 	/* Start from an empty map, so a failed load (or loading twice) never leaves stale tiles */
-	this->tiles.clear();
-	this->resources.clear();
-	this->selected.clear();
-	this->width = 0;
-	this->height = 0;
+	tiles.clear();
+	resources.clear();
+	selected.clear();
+	width = 0;
+	height = 0;
 
 	std::ifstream inputFile;
 	inputFile.open(filename, std::ios::in | std::ios::binary);
@@ -112,12 +112,12 @@ void Map::load(const std::string& filename, int width, int height, const TileAtl
 		return;   // leave the map empty (0 x 0), so there is nothing to draw
 	}
 
-	this->width = width;
-	this->height = height;
+	width = mapWidth;
+	height = mapHeight;
 
-	for (int pos = 0; pos < this->width * this->height; ++pos) {
-		this->resources.push_back(initialResources);
-		this->selected.push_back(0);
+	for (int pos = 0; pos < width * height; ++pos) {
+		resources.push_back(initialResources);
+		selected.push_back(0);
 
 		int type = int(TileType::VOID);   // stays VOID (grass) if the read fails
 		readValue(inputFile, type);
@@ -126,9 +126,9 @@ void Map::load(const std::string& filename, int width, int height, const TileAtl
 		/* Copy the prototype tile for this type. VOID, and any value with no prototype
 		 * (e.g. a corrupt file), load as grass. */
 		const auto prototype = tileAtlas.find(tileType);
-		this->tiles.push_back(prototype != tileAtlas.end() ? prototype->second : tileAtlas.at(TileType::GRASS));
+		tiles.push_back(prototype != tileAtlas.end() ? prototype->second : tileAtlas.at(TileType::GRASS));
 
-		Tile& tile = this->tiles.back();
+		Tile& tile = tiles.back();
 		readValue(inputFile, tile.tileVariant);
 		readValue(inputFile, tile.region);
 		readValue(inputFile, tile.population);
@@ -136,7 +136,7 @@ void Map::load(const std::string& filename, int width, int height, const TileAtl
 	}
 
 	if (!inputFile) {
-		std::cerr << "Map file \"" << filename << "\" is shorter than " << width << " x " << height
+		std::cerr << "Map file \"" << filename << "\" is shorter than " << mapWidth << " x " << mapHeight
 			<< " tiles; missing tiles were filled with grass\n";
 	}
 
@@ -151,7 +151,7 @@ bool Map::save(const std::string & filename) {
 		return false;
 	}
 
-	for (const auto& tile : this->tiles) {
+	for (const auto& tile : tiles) {
 		writeValue(outputFile, int(tile.tileType));
 		writeValue(outputFile, tile.tileVariant);
 		writeValue(outputFile, tile.region);
@@ -169,32 +169,32 @@ bool Map::save(const std::string & filename) {
 
 sf::Vector2f Map::tileToWorld(int x, int y) const {
 	return sf::Vector2f(
-		float((x - y) * this->tileSize + this->width * this->tileSize),
-		(x + y) * this->tileSize * 0.5f);
+		float((x - y) * tileSize + width * tileSize),
+		(x + y) * tileSize * 0.5f);
 }
 
 sf::Vector2i Map::worldToTile(sf::Vector2f world) const {
 	// Inverse of tileToWorld(), offset by half a tile so the result is the tile under the
 	// point rather than the nearest corner. Converting to int truncates towards zero.
-	const double x = world.y / this->tileSize + world.x / (2 * this->tileSize) - this->width * 0.5 - 0.5;
-	const double y = world.y / this->tileSize - world.x / (2 * this->tileSize) + this->width * 0.5 + 0.5;
+	const double x = world.y / tileSize + world.x / (2 * tileSize) - width * 0.5 - 0.5;
+	const double y = world.y / tileSize - world.x / (2 * tileSize) + width * 0.5 + 0.5;
 	return sf::Vector2i(int(x), int(y));
 }
 
 void Map::findConnectedRegions(const std::vector<TileType>& whitelist) {
 	int regions = 1;
 
-	for (auto& tile : this->tiles) tile.region = 0;
+	for (auto& tile : tiles) tile.region = 0;
 
 	/* Scanning row by row, each whitelisted tile not yet in a region starts a new one.
 	 * (So a region's label depends only on where it is first met in this scan.) */
-	for (int pos = 0; pos < int(this->tiles.size()); ++pos) {
-		const Tile& tile = this->tiles[pos];
+	for (int pos = 0; pos < int(tiles.size()); ++pos) {
+		const Tile& tile = tiles[pos];
 		if (tile.region == 0 && isWhitelisted(whitelist, tile.tileType)) {
 			labelRegion(whitelist, pos, regions++);
 		}
 	}
-	this->numRegions = regions;
+	numRegions = regions;
 }
 
 void Map::updateDirection(TileType tileType) {
@@ -212,13 +212,13 @@ void Map::updateDirection(TileType tileType) {
 	};
 
 	auto sameType = [&](int x, int y) {
-		return x >= 0 && x < this->width && y >= 0 && y < this->height
-			&& this->tiles[y * this->width + x].tileType == tileType;
+		return x >= 0 && x < width && y >= 0 && y < height
+			&& tiles[y * width + x].tileType == tileType;
 	};
 
-	for (int y = 0; y < this->height; ++y) {
-		for (int x = 0; x < this->width; ++x) {
-			Tile& tile = this->tiles[y * this->width + x];
+	for (int y = 0; y < height; ++y) {
+		for (int x = 0; x < width; ++x) {
+			Tile& tile = tiles[y * width + x];
 			if (tile.tileType != tileType) continue;
 
 			const int neighbours = (sameType(x - 1, y) ? 1 : 0) | (sameType(x + 1, y) ? 2 : 0)

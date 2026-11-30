@@ -33,8 +33,8 @@ void Game::loadTiles() {
 	// per variant). Both maps are keyed by the tile's type. Tile has no default
 	// constructor, so use insert_or_assign (not tileAtlas[...] = ...)
 	auto add = [this](const Tile& tile, const TileArt& art) {
-		this->tileAtlas.insert_or_assign(tile.tileType, tile);
-		this->tileArt.insert_or_assign(tile.tileType, art);
+		tileAtlas.insert_or_assign(tile.tileType, tile);
+		tileArt.insert_or_assign(tile.tileType, art);
 	};
 
 	add(Tile(TileType::GRASS, 50, 0, 1),
@@ -54,51 +54,51 @@ void Game::loadTiles() {
 }
 
 void Game::loadStyleSheets() {
-	this->stylesheets["button"] = GuiStyle(&this->fonts.at("main_font"), 1,
+	stylesheets["button"] = GuiStyle(&fonts.at("main_font"), 1,
 		sf::Color(0xc6, 0xc6, 0xc6), sf::Color(0x94, 0x94, 0x94), sf::Color(0x00, 0x00, 0x00),
 		sf::Color(0x61, 0x61, 0x61), sf::Color(0x94, 0x94, 0x94), sf::Color(0x00, 0x00, 0x00));
-	this->stylesheets["text"] = GuiStyle(&this->fonts.at("main_font"), 0,
+	stylesheets["text"] = GuiStyle(&fonts.at("main_font"), 0,
 		sf::Color(0x00, 0x00, 0x00, 0x00), sf::Color(0x00, 0x00, 0x00), sf::Color(0xff, 0xff, 0xff),
 		sf::Color(0x00, 0x00, 0x00, 0x00), sf::Color(0x00, 0x00, 0x00), sf::Color(0xff, 0x00, 0x00));
 }
 
 void Game::loadFonts() {
-	if (!this->fonts["main_font"].openFromFile("media/font.ttf"))
+	if (!fonts["main_font"].openFromFile("media/font.ttf"))
 		std::cerr << "Failed to load media/font.ttf\n";
 }
 
 void Game::pushState(std::unique_ptr<GameState> state) {
-	this->states.push_back(std::move(state));
+	states.push_back(std::move(state));
 }
 
 void Game::popState() {
 	// The popped state may be the one that is currently running (e.g. popState()
 	// called from its own handleInput()), so it is not deleted here. It is deleted
 	// at the start of the next frame by deletePoppedStates().
-	this->poppedStates.push_back(std::move(this->states.back()));
-	this->states.pop_back();
+	poppedStates.push_back(std::move(states.back()));
+	states.pop_back();
 }
 
 void Game::deletePoppedStates() {
-	this->poppedStates.clear();   // deletes them, in the order they were popped
+	poppedStates.clear();   // deletes them, in the order they were popped
 }
 
 void Game::changeState(std::unique_ptr<GameState> state) {
-	if (!this->states.empty())
+	if (!states.empty())
 		popState();
 	pushState(std::move(state));
 }
 
 GameState* Game::peekState() {
-	if (this->states.empty()) return nullptr;
-	return this->states.back().get();
+	if (states.empty()) return nullptr;
+	return states.back().get();
 }
 
 void Game::fitBackground(sf::Vector2u windowSize) {
-	this->background.setPosition({ 0.0f, 0.0f });
-	const sf::Vector2u texSize = this->background.getTexture().getSize();
+	background.setPosition({ 0.0f, 0.0f });
+	const sf::Vector2u texSize = background.getTexture().getSize();
 	if (texSize.x > 0 && texSize.y > 0) {   // texture failed to load: skip, avoids divide by zero
-		this->background.setScale({
+		background.setScale({
 			float(windowSize.x) / float(texSize.x),
 			float(windowSize.y) / float(texSize.y)
 		});
@@ -108,7 +108,7 @@ void Game::fitBackground(sf::Vector2u windowSize) {
 void Game::gameLoop() {
 	sf::Clock clock;
 
-	while (this->window.isOpen()) {
+	while (window.isOpen()) {
 		sf::Time elapsed = clock.restart();
 		float dt = elapsed.asSeconds();
 
@@ -116,33 +116,33 @@ void Game::gameLoop() {
 
 		// No states left: nothing to run, so close the window and end the loop
 		if (peekState() == nullptr) {
-			this->window.close();
+			window.close();
 			break;
 		}
 		peekState()->handleInput();
 		if (peekState() == nullptr) continue;   // handleInput() popped the last state
 		peekState()->update(dt);
-		this->window.clear(sf::Color::Black);
+		window.clear(sf::Color::Black);
 		peekState()->draw();
-		this->window.display();
+		window.display();
 	}
 }
 
 Game::Game()
 	: window(sf::VideoMode({ 800, 600 }), "City Builder"),
 	  texmgr(loadTextures()),                        // load every texture first...
-	  background(this->texmgr.getRef("background")) // ...so the sprite can use one (texmgr is declared before background)
+	  background(texmgr.getRef("background")) // ...so the sprite can use one (texmgr is declared before background)
 {
-	this->window.setFramerateLimit(60);
-	this->loadTiles();
-	this->loadFonts();          // fonts first: the style sheets point at them
-	this->loadStyleSheets();
+	window.setFramerateLimit(60);
+	loadTiles();
+	loadFonts();          // fonts first: the style sheets point at them
+	loadStyleSheets();
 }
 
 Game::~Game() {
 	// Delete the states now (top of the stack first), while the window, textures, and
 	// tiles they use still exist. (The state vectors are declared before those members,
 	// so they would otherwise be destroyed after them.)
-	while (!this->states.empty()) popState();
+	while (!states.empty()) popState();
 	deletePoppedStates();
 }

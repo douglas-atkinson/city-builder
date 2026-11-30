@@ -40,7 +40,7 @@ public:
 	void clearSelected();
 
 	// Load map from disk
-	void load(const std::string& filename, int width, int height, const TileAtlas& tileAtlas);
+	void load(const std::string& filename, int mapWidth, int mapHeight, const TileAtlas& tileAtlas);
 
 	// Save map to disk
 	bool save(const std::string& filename);   // returns false (and prints why) on failure

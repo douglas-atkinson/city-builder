@@ -1,7 +1,7 @@
 #ifndef GAME_STATE_H
 #define GAME_STATE_H
 
-#include "game.h"
+class Game;   // a state only holds a pointer; .cpp files that use Game include game.h
 
 class GameState {
 public:

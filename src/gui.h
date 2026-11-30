@@ -62,7 +62,7 @@ public:
 	bool visible;
 
 	Gui(sf::Vector2f dimensions, int padding, bool horizontal,
-		const GuiStyle& style, std::vector<std::pair<std::string, std::string>> entries);
+		const GuiStyle& style, std::vector<std::pair<std::string, std::string>> entryLabels);
 
 	sf::Vector2f getSize() const;
 
@@ -74,7 +74,7 @@ public:
 	void setEntryText(int entry, const std::string& text);
 
 	// Change the size of each entry
-	void setDimensions(sf::Vector2f dimensions);
+	void setDimensions(sf::Vector2f size);
 
 	// Draw the menu (if visible) at the Gui's position
 	void draw(sf::RenderTarget& target, sf::RenderStates states) const override;

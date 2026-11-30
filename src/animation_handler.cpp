@@ -1,4 +1,3 @@
-#include <SFML/Graphics.hpp>
 #include <cstddef>
 #include <vector>
 
@@ -17,9 +16,9 @@ AnimationHandler::AnimationHandler(const sf::IntRect& frameSize)
 {}
 
 void AnimationHandler::update(const float dt) {
-	if (currentAnim < 0 || static_cast<std::size_t>(currentAnim) >= this->animations.size()) return;
+	if (currentAnim < 0 || static_cast<std::size_t>(currentAnim) >= animations.size()) return;
 
-	float duration = this->animations[currentAnim].duration;
+	float duration = animations[currentAnim].duration;
 
 	/* A zero (or negative) duration would divide by zero below */
 	if (duration <= 0.0f) return;
@@ -30,38 +29,38 @@ void AnimationHandler::update(const float dt) {
 		int frame = int((t + dt) / duration);
 
 		/* Adjust for looping */
-		frame %= this->animations[currentAnim].getLength();
+		frame %= animations[currentAnim].getLength();
 
 		/* Set the aprite to the new frame */
-		sf::IntRect rect = this->frameSize;
+		sf::IntRect rect = frameSize;
 		rect.position.x = rect.size.x * frame;
-		rect.position.y = rect.size.y * this->currentAnim;
-		this->bounds = rect;
+		rect.position.y = rect.size.y * currentAnim;
+		bounds = rect;
 	}
 
 	/* Increment the time elapsed */
-	this->t += dt;
+	t += dt;
 	/* Adjust for looping */
-	if (this->t > duration * this->animations[currentAnim].getLength()) {
-		this->t = 0.0f;
+	if (t > duration * animations[currentAnim].getLength()) {
+		t = 0.0f;
 	}
 }
 
 void AnimationHandler::addAnim(const Animation& anim) {
-	this->animations.push_back(anim);
+	animations.push_back(anim);
 }
 void AnimationHandler::changeAnim(unsigned int animID) {
 	// Do not change the animation if the animation is currently acitive or
 	// the new animation does not exist
-	if (animID >= this->animations.size() || this->currentAnim == static_cast<int>(animID))
+	if (animID >= animations.size() || currentAnim == static_cast<int>(animID))
 		return;
 
 	// Set the current animation
-	this->currentAnim = static_cast<int>(animID);
+	currentAnim = static_cast<int>(animID);
 	// Update the animation bounds
-	sf::IntRect rect = this->frameSize;
-	rect.position.y = rect.size.y * this->currentAnim;
-	this->bounds = rect;
-	this->t = 0.0;
+	sf::IntRect rect = frameSize;
+	rect.position.y = rect.size.y * currentAnim;
+	bounds = rect;
+	t = 0.0;
 
 }

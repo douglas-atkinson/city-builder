@@ -1,6 +1,7 @@
 #include <SFML/Graphics.hpp>
 #include <memory>
 
+#include "game.h"
 #include "game_state_start.h"
 #include "game_state_editor.h"
 #include "game_state.h"
@@ -11,53 +12,53 @@ GameStateStart::GameStateStart(Game * game)
 	  menu(sf::Vector2f(192, 32), 4, false, game->stylesheets.at("button"),
 		  { std::make_pair("Load Game", "load_game") }) {
 
-	this->menu.setPosition(sf::Vector2f(this->game->window.getSize()) * 0.5f);
-	this->menu.setOrigin({ 96, 32 * 1 / 2 });
-	this->menu.show();
+	menu.setPosition(sf::Vector2f(game->window.getSize()) * 0.5f);
+	menu.setOrigin({ 96, 32 * 1 / 2 });
+	menu.show();
 }
 
 void GameStateStart::draw() const {
-	this->game->window.setView(this->view);
-	this->game->window.clear(sf::Color::Black);
-	this->game->window.draw(this->game->background);
+	game->window.setView(view);
+	game->window.clear(sf::Color::Black);
+	game->window.draw(game->background);
 
-	this->game->window.draw(this->menu);
+	game->window.draw(menu);
 }
 
-void GameStateStart::update(const float dt) {}
+void GameStateStart::update(const float /*dt*/) {}
 
 void GameStateStart::handleInput() {
 
-	while (const std::optional event = this->game->window.pollEvent()) {
+	while (const std::optional event = game->window.pollEvent()) {
 		/* close window */
 		if (event->is<sf::Event::Closed>()) {
 			game->window.close();
 		}
 		else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
-			this->view.setSize(sf::Vector2f(resized->size));
-			this->view.setCenter(sf::Vector2f(resized->size) * 0.5f);
-			this->game->fitBackground(resized->size);
+			view.setSize(sf::Vector2f(resized->size));
+			view.setCenter(sf::Vector2f(resized->size) * 0.5f);
+			game->fitBackground(resized->size);
 			/* Keep the menu centred */
-			this->menu.setPosition(sf::Vector2f(resized->size) * 0.5f);
+			menu.setPosition(sf::Vector2f(resized->size) * 0.5f);
 		}
 		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
-			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();
-			else if (key->code == sf::Keyboard::Key::Space) this->loadgame();
+			if (key->code == sf::Keyboard::Key::Escape) game->window.close();
+			else if (key->code == sf::Keyboard::Key::Space) loadGame();
 		}
 		else if (const auto* mouseMoved = event->getIf<sf::Event::MouseMoved>()) {
-			this->menu.highlight(this->menu.getEntry((sf::Vector2f)mouseMoved->position));
+			menu.highlight(menu.getEntry(sf::Vector2f(mouseMoved->position)));
 		}
 		else if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
 			/* click a menu entry */
 			if (mousePressed->button == sf::Mouse::Button::Left) {
-				if (this->menu.activate((sf::Vector2f)mousePressed->position) == "load_game") {
-					this->loadgame();
+				if (menu.activate(sf::Vector2f(mousePressed->position)) == "load_game") {
+					loadGame();
 				}
 			}
 		}
 	}
 }
 
-void GameStateStart::loadgame() {
-	this->game->pushState(std::make_unique<GameStateEditor>(this->game));
+void GameStateStart::loadGame() {
+	game->pushState(std::make_unique<GameStateEditor>(game));
 }

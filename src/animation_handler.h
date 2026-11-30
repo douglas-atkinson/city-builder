@@ -1,7 +1,7 @@
 #ifndef ANIMATION_HANDLER_H
 #define ANIMATION_HANDLER_H
 
-#include <SFML/Graphics.hpp>
+#include <SFML/Graphics/Rect.hpp>
 #include <vector>
 
 class Animation {
@@ -13,7 +13,7 @@ public:
 
 	Animation(unsigned int startFrame, unsigned int endFrame, float duration);
 
-	unsigned int getLength() { return endFrame - startFrame + 1; }
+	unsigned int getLength() const { return endFrame - startFrame + 1; }
 };
 
 class AnimationHandler {

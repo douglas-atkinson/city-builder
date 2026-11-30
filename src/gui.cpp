@@ -15,7 +15,7 @@ GuiEntry::GuiEntry(const std::string& message, sf::RectangleShape shape, sf::Tex
 	: shape(shape), message(message), text(text) {}
 
 Gui::Gui(sf::Vector2f dimensions, int padding, bool horizontal, const GuiStyle& style,
-	std::vector<std::pair<std::string, std::string>> entries)
+	std::vector<std::pair<std::string, std::string>> entryLabels)
 	: horizontal(horizontal), style(style), dimensions(dimensions),
 	padding(padding), visible(false) {
 	
@@ -27,7 +27,7 @@ Gui::Gui(sf::Vector2f dimensions, int padding, bool horizontal, const GuiStyle& 
 	shape.setOutlineColor(style.borderCol);
 
 	// Construct each gui entry
-	for (auto entry : entries) {
+	for (const auto& entry : entryLabels) {
 		// Construct the text
 		sf::Text text(
 			*style.font,
@@ -36,42 +36,42 @@ Gui::Gui(sf::Vector2f dimensions, int padding, bool horizontal, const GuiStyle& 
 		);
 		text.setFillColor(style.textCol);
 
-		this->entries.emplace_back(entry.second, shape, std::move(text));
+		entries.emplace_back(entry.second, shape, std::move(text));
 	}
 
-	this->layoutEntries();
+	layoutEntries();
 }
 
 void Gui::layoutEntries() {
 	sf::Vector2f offset(0.0f, 0.0f);
-	for (auto& entry : this->entries) {
+	for (auto& entry : entries) {
 		entry.shape.setPosition(offset);
 		entry.text.setPosition(offset);
 
-		if (this->horizontal) offset.x += this->dimensions.x;
-		else offset.y += this->dimensions.y;
+		if (horizontal) offset.x += dimensions.x;
+		else offset.y += dimensions.y;
 	}
 }
 
 sf::Vector2f Gui::getSize() const {
-	return sf::Vector2f(this->dimensions.x, this->dimensions.y * this->entries.size());
+	return sf::Vector2f(dimensions.x, dimensions.y * entries.size());
 }
 
 int Gui::getEntry(const sf::Vector2f mousePos) const
 {
 	/* If there are no entries then outside the menu */
 	if (entries.size() == 0) return -1;
-	if (!this->visible) return -1;
+	if (!visible) return -1;
 
 	/* The mouse position in the Gui's own coordinates (undo its position and origin) */
-	const sf::Vector2f local = this->getInverseTransform().transformPoint(mousePos);
+	const sf::Vector2f local = getInverseTransform().transformPoint(mousePos);
 
-	for (int i = 0; i < int(this->entries.size()); ++i)  {
+	for (int i = 0; i < int(entries.size()); ++i)  {
 		/* ... and relative to the entry */
-		const sf::Vector2f point = local - this->entries[i].shape.getPosition();
+		const sf::Vector2f point = local - entries[i].shape.getPosition();
 
-		if (point.x < 0 || point.x > this->dimensions.x) continue;
-		if (point.y < 0 || point.y > this->dimensions.y) continue;
+		if (point.x < 0 || point.x > dimensions.x) continue;
+		if (point.y < 0 || point.y > dimensions.y) continue;
 		return i;
 	}
 
@@ -83,32 +83,32 @@ void Gui::setEntryText(int entry, const std::string& text) {
 	entries[entry].text.setString(text);
 }
 
-void Gui::setDimensions(sf::Vector2f dimensions) {
-	this->dimensions = dimensions;
+void Gui::setDimensions(sf::Vector2f size) {
+	dimensions = size;
 	for (auto& entry : entries) {
-		entry.shape.setSize(dimensions);
-		entry.text.setCharacterSize(static_cast<unsigned int>(dimensions.y - style.borderSize - padding));
+		entry.shape.setSize(size);
+		entry.text.setCharacterSize(static_cast<unsigned int>(size.y - style.borderSize - padding));
 	}
-	this->layoutEntries();
+	layoutEntries();
 }
 
 void Gui::draw(sf::RenderTarget & target, sf::RenderStates states) const {
 	if (!visible) return;
 
 	// Draw each entry of the menu, moved by the Gui's position and origin
-	states.transform *= this->getTransform();
-	for (const auto& entry : this->entries) {
+	states.transform *= getTransform();
+	for (const auto& entry : entries) {
 		target.draw(entry.shape, states);
 		target.draw(entry.text, states);
 	}
 }
 
 void Gui::show() {
-	this->visible = true;
+	visible = true;
 }
 
 void Gui::hide() {
-	this->visible = false;
+	visible = false;
 }
 
 void Gui::highlight(const int entry) {
@@ -132,6 +132,6 @@ std::optional<std::string> Gui::activate(const int entry) const {
 }
 
 std::optional<std::string> Gui::activate(const sf::Vector2f mousePos) const {
-	int entry = this->getEntry(mousePos);
-	return this->activate(entry);
+	int entry = getEntry(mousePos);
+	return activate(entry);
 }

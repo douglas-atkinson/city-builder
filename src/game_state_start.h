@@ -13,7 +13,7 @@ private:
 	/* The "Load Game" button, centred in the window */
 	Gui menu;
 
-	void loadgame();
+	void loadGame();
 
 public:
 	void draw() const override;

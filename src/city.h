@@ -96,7 +96,7 @@ public:
 	City(std::string cityName, int tileSize, const TileAtlas& tileAtlas);
 
 	// Load saves/<cityName>_cfg.dat and _map.dat if both exist, otherwise the supplied city in media/
-	void load(std::string cityName, const TileAtlas& tileAtlas);
+	void load(std::string cityName, const TileAtlas& atlas);
 
 	// Write saves/<cityName>_cfg.dat and _map.dat (creating saves/); returns false (and prints why) on failure
 	bool save(std::string cityName);
@@ -124,8 +124,8 @@ public:
 	void shuffleTiles();
 	void tileChanged();
 
-	double getHomeless();
-	double getUnemployed();
+	double getHomeless() const;    // the population pool: residents not living in a zone
+	double getUnemployed() const;  // the employment pool: workers without a job
 };
 
 

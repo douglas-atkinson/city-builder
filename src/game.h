@@ -56,7 +56,7 @@ public:
 	void gameLoop();
 
 	Game();
-	virtual ~Game();
+	~Game();
 };
 
 
