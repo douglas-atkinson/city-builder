@@ -92,6 +92,23 @@ public:
 	std::optional<std::string> activate(const sf::Vector2f mousePos) const;
 };
 
+/* Three bars showing how much the city wants more residential (R, green), commercial
+ * (C, blue), and industrial (I, yellow) zones. Each value is from -1 to +1: the bar grows up
+ * from the middle line when more is wanted and down when there is too much. */
+class DemandMeters : public sf::Drawable, public sf::Transformable {
+private:
+	std::vector<sf::Text> labels;
+	double values[3] = { 0, 0, 0 };
 
+public:
+	explicit DemandMeters(const sf::Font& font);
+
+	void setValues(double residential, double commercial, double industrial);
+
+	// Size of the whole panel, in pixels
+	sf::Vector2f getSize() const;
+
+	void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
+};
 
 #endif // GUI_H

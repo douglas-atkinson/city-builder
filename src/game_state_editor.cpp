@@ -85,13 +85,20 @@ GameStateEditor::GameStateEditor(Game * game)
 		    std::make_pair("funds", "funds"),
 		    std::make_pair("population", "population"),
 		    std::make_pair("employment", "employment"),
-		    std::make_pair("current tile", "tile") }) {
+		    std::make_pair("current tile", "tile") }),
+	  demandMeters(game->fonts.at("main_font")) {
 
 	infoBar.setPosition(sf::Vector2f(0, float(game->window.getSize().y - 16)));
+	placeDemandMeters(game->window.getSize());
 	infoBar.show();
 
 	/* Start paused, so the player can look around and plan before time starts */
 	city.setSpeed(GameSpeed::PAUSED);
+}
+
+void GameStateEditor::placeDemandMeters(sf::Vector2u windowSize) {
+	const sf::Vector2f size = demandMeters.getSize();
+	demandMeters.setPosition({ float(windowSize.x) - size.x - 4.0f, float(windowSize.y) - 16.0f - size.y - 4.0f });
 }
 
 Vec2i GameStateEditor::tileAt(sf::Vector2i pixel) const {
@@ -124,6 +131,7 @@ void GameStateEditor::draw() const {
 	game->window.setView(guiView);
 	/* Later ones are drawn on top: the menu and cost text can cover the info bar */
 	game->window.draw(infoBar);
+	game->window.draw(demandMeters);
 	game->window.draw(rightClickMenu);
 	game->window.draw(selectionCostText);
 }
@@ -144,6 +152,9 @@ void GameStateEditor::update(const float dt) {
 	infoBar.setEntryText(2, std::to_string(long(city.population)) + " (" + std::to_string(long(city.getHomeless())) + ")");
 	infoBar.setEntryText(3, std::to_string(long(city.employable)) + " (" + std::to_string(long(city.getUnemployed())) + ")");
 	infoBar.setEntryText(4, tileName(currentTile));
+
+	const Demand demand = city.getDemand();
+	demandMeters.setValues(demand.residential, demand.commercial, demand.industrial);
 }
 
 void GameStateEditor::handleInput() {
@@ -267,6 +278,7 @@ void GameStateEditor::onResized(const sf::Event::Resized& resized) {
 	/* Keep the info bar along the bottom of the window, full width */
 	infoBar.setDimensions(sf::Vector2f(resized.size.x / 5.0f, 16));
 	infoBar.setPosition(sf::Vector2f(0, float(resized.size.y) - 16));
+	placeDemandMeters(resized.size);
 }
 
 void GameStateEditor::onKeyPressed(const sf::Event::KeyPressed& key) {

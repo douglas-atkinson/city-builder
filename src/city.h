@@ -12,6 +12,14 @@
 /* How fast game time passes (seconds per game day: slow 10, normal 5, fast 1) */
 enum class GameSpeed { PAUSED, SLOW, NORMAL, FAST };
 
+/* How much the city wants more of each kind of zone: from -1 (far too much) through 0
+ * (about right) to +1 (badly needed) */
+struct Demand {
+	double residential = 0;   // homeless people and would-be newcomers, minus empty homes
+	double commercial = 0;    // shop jobs the population wants, minus the shop jobs there are
+	double industrial = 0;    // unemployed workers, minus free jobs
+};
+
 /* A date on the game calendar: 12 months of 30 days */
 struct GameDate {
 	int day;     // 1 - 30
@@ -47,8 +55,36 @@ private:
 	double birthRate;
 	double deathRate;
 
+	/* Migration, once a day (settings, so they can be tuned in the settings file) */
+	double baseArrivals;          // newcomers per day, when there are spare homes
+	double jobAttraction;         // extra newcomers per day for each spare job
+	double homelessLeaveRate;     // share of the homeless who give up and leave each day
+	double unemployedLeaveRate;   // share of the unemployed who can't find a job and leave each day
+
+	/* The city's demand for each kind of zone, recalculated each day and whenever tiles change */
+	Demand demand;
+
 	/* Prototype tiles, set by load(); placed tiles are copies of these */
 	const TileAtlas* tileAtlas;
+
+	/* Homes, jobs, and the people in them, counted over the map */
+	struct Occupancy {
+		double housed = 0;     // residents living in residential zones
+		double homes = 0;      // room for residents at the zones' current building levels
+		double workers = 0;    // people working in commercial and industrial zones
+		double jobs = 0;       // room for workers in commercial and industrial zones
+		double shopJobs = 0;   // room for workers in commercial zones only
+	};
+	Occupancy occupancy() const;
+
+	// People arrive when there are spare homes (more if there are spare jobs), and some of
+	// the homeless and the unemployed leave
+	void migrate();
+
+	// Remove this many residents: from the homeless first, then from residential zones
+	void removeResidents(double count);
+
+	void updateDemand();
 
 	// Move up to maxMoving people from pool into tile (if it has room), apply the rate of
 	// births minus deaths to the tile, and move anyone over its limit back to the pool
@@ -58,8 +94,8 @@ private:
 
 	// 1. People and jobs: residential zones take people from the population pool,
 	//    shops and industry hire from the employment pool, industry extracts resources,
-	//    and full zones may grow. Returns the population living in zones
-	double distributePeople();
+	//    and full zones may grow
+	void distributePeople();
 	void growZone(Tile& tile);
 
 	// Group industry (and industry + homes) by region for passes 2 and 3
@@ -149,6 +185,9 @@ public:
 
 	double getHomeless() const;    // the population pool: residents not living in a zone
 	double getUnemployed() const;  // the employment pool: workers without a job
+
+	/* How much the city wants more of each kind of zone (for the R/C/I meters) */
+	Demand getDemand() const;
 };
 
 

@@ -39,6 +39,10 @@ private:
 	Gui rightClickMenu;       // tile menu: opened with a right click, picks currentTile
 	Gui selectionCostText;    // cost of the selection, shown next to the mouse while dragging
 	Gui infoBar;              // day, funds, population, employment, current tile; along the bottom
+	DemandMeters demandMeters;   // R/C/I demand bars, at the right just above the info bar
+
+	/* Put the demand meters at the bottom right, just above the info bar */
+	void placeDemandMeters(sf::Vector2u windowSize);
 
 	/* The map tile under a window pixel, seen through the camera (gameView) */
 	Vec2i tileAt(sf::Vector2i pixel) const;

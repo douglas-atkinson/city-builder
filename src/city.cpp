@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <type_traits>
 #include <variant>
+#include <set>
 
 #include "city.h"
 #include "tile.h"
@@ -35,6 +36,13 @@ static constexpr int hireChancePercent = 15;
  * and (when a zone hires) unemployed workers into a commercial or industrial zone */
 static constexpr int maxResidentsMovingInPerDay = 1;
 static constexpr int maxWorkersHiredPerDay = 4;
+
+/* Demand of this many people (homes, shop jobs, or jobs short) shows as a full meter */
+static constexpr double demandScale = 50.0;
+
+/* Residents want one shop job for every 4 residents (half the people can work, and about
+ * half the jobs are in shops) */
+static constexpr double shopJobsPerResident = 0.25;
 
 /* Value of one unit of goods, when industry sells it and when a shop sells it on */
 static constexpr double goodsPrice = 100.0;
@@ -67,7 +75,9 @@ static bool cityFilesExist(const std::string& dir, const std::string& cityName) 
 City::City()
     : speed(GameSpeed::NORMAL), dayProgress(0.0), gen(std::random_device{}()),
     populationPool(0), employmentPool(0), propCanWork(0.50),
-    birthRate(0.00055), deathRate(0.00023), tileAtlas(nullptr),
+    birthRate(0.00055), deathRate(0.00023),
+    baseArrivals(2.0), jobAttraction(0.1), homelessLeaveRate(0.01), unemployedLeaveRate(0.01),
+    tileAtlas(nullptr),
     population(0), employable(0),
     residentialTax(0.05), commercialTax(0.05), industrialTax(0.05),
     earnings(0), funds(0), day(0)
@@ -88,6 +98,10 @@ const std::vector<City::Setting>& City::settings() {
         { "employable",     &City::employable },
         { "birthRate",      &City::birthRate },
         { "deathRate",      &City::deathRate },
+        { "baseArrivals",        &City::baseArrivals },
+        { "jobAttraction",       &City::jobAttraction },
+        { "homelessLeaveRate",   &City::homelessLeaveRate },
+        { "unemployedLeaveRate", &City::unemployedLeaveRate },
         { "residentialTax", &City::residentialTax },
         { "commercialTax",  &City::commercialTax },
         { "industrialTax",  &City::industrialTax },
@@ -113,6 +127,7 @@ void City::load(std::string cityName, const TileAtlas& atlas) {
     }
 
     std::string line;
+    std::set<std::string> loadedKeys;
 
     while (std::getline(inputFile, line)) {
         std::istringstream lineStream(line);
@@ -120,6 +135,7 @@ void City::load(std::string cityName, const TileAtlas& atlas) {
         if (std::getline(lineStream, key, '=')) {
             std::string value;
             if (std::getline(lineStream, value)) {
+                loadedKeys.insert(key);
                 if (key == "width")       width = std::stoi(value);
                 else if (key == "height") height = std::stoi(value);
                 else {
@@ -143,8 +159,16 @@ void City::load(std::string cityName, const TileAtlas& atlas) {
     inputFile.close();
 
     map.load(dir + cityName + "_map.dat", width, height, atlas);
-    tileChanged();
     shuffleTiles();   // update() visits the tiles in this order, so it must cover every tile
+
+    /* Totals the settings don't give (e.g. a new city with only a population pool) are
+     * counted from the city's people now, so they are right before the first day */
+    const Occupancy counted = occupancy();
+    if (!loadedKeys.count("population"))     population = counted.housed + populationPool;
+    if (!loadedKeys.count("employable"))     employable = population * propCanWork;
+    if (!loadedKeys.count("employmentPool")) employmentPool = std::max(0.0, employable - counted.workers);
+
+    tileChanged();    // roads, regions, and demand
 }
 
 bool City::save(std::string cityName) {
@@ -208,18 +232,20 @@ void City::update(float dt) {
     }
 
     /* The day's passes over the tiles (each visits them in the shuffled order) */
-    double popTotal = distributePeople();
+    distributePeople();
     groupZonesByRegion();
     manufacture();
     const Revenue revenue = trade();
 
     /* Adjust population pool for births and deaths */
     populationPool += populationPool * (birthRate - deathRate);
-    popTotal += populationPool;
 
-    /* Adjust the employment pool for the changing population (people of working age
-     * join it whether the population grew or shrank) */
-    const float newWorkers = std::abs(float((popTotal - population) * propCanWork));
+    /* People arrive and leave */
+    migrate();
+
+    /* Half the people who arrived (or left) can work: they join (or leave) the unemployed */
+    const double popTotal = occupancy().housed + populationPool;
+    const double newWorkers = (popTotal - population) * propCanWork;
     employmentPool += newWorkers;
     employable += newWorkers;
     if (employmentPool < 0) employmentPool = 0;
@@ -232,19 +258,88 @@ void City::update(float dt) {
     earnings = (population - populationPool) * incomePerResident * residentialTax;
     earnings += revenue.commercial * commercialTax;
     earnings += revenue.industrial * industrialTax;
+
+    updateDemand();
 }
 
-double City::distributePeople() {
-    double popTotal = 0;
+City::Occupancy City::occupancy() const {
+    Occupancy counted;
+    for (const Tile& tile : map.tiles) {
+        const double room = double(tile.maxPopPerLevel) * (tile.tileVariant + 1);
+        if (tile.tileType == TileType::RESIDENTIAL) {
+            counted.housed += tile.population;
+            counted.homes += room;
+        }
+        else if (tile.tileType == TileType::COMMERCIAL || tile.tileType == TileType::INDUSTRIAL) {
+            counted.workers += tile.population;
+            counted.jobs += room;
+            if (tile.tileType == TileType::COMMERCIAL) counted.shopJobs += room;
+        }
+    }
+    return counted;
+}
 
-    for (int i = 0; i < map.tiles.size(); ++i) {
+void City::migrate() {
+    const Occupancy counted = occupancy();
+    const double freeHomes = counted.homes - counted.housed;
+    const double freeJobs = counted.jobs - counted.workers;
+
+    /* Leaving: some of the homeless, and some of the unemployed who have no free job to go
+     * to. Each worker who leaves takes their household (1 / propCanWork residents). */
+    const double homelessLeaving = populationPool * homelessLeaveRate;
+    const double joblessWorkers = std::max(0.0, employmentPool - freeJobs);
+    const double householdsLeaving = propCanWork > 0 ? joblessWorkers * unemployedLeaveRate / propCanWork : 0.0;
+
+    /* Arriving: only if there are homes the homeless don't already need; a few come anyway,
+     * and more if there are jobs the unemployed don't already fill. They arrive homeless and
+     * move into zones over the following days. */
+    const double spareHomes = freeHomes - populationPool;
+    const double spareJobs = freeJobs - employmentPool;
+    const double arrivals = spareHomes > 0
+        ? std::min(spareHomes, baseArrivals + std::max(0.0, spareJobs) * jobAttraction)
+        : 0.0;
+
+    removeResidents(homelessLeaving + householdsLeaving);
+    populationPool += arrivals;
+}
+
+void City::removeResidents(double count) {
+    const double fromPool = std::min(count, populationPool);
+    populationPool -= fromPool;
+    count -= fromPool;
+
+    for (std::size_t i = 0; i < shuffledTiles.size() && count > 0; ++i) {
+        Tile& tile = map.tiles[shuffledTiles[i]];
+        if (tile.tileType != TileType::RESIDENTIAL) continue;
+        const double leaving = std::min(count, tile.population);
+        tile.population -= leaving;
+        count -= leaving;
+    }
+}
+
+void City::updateDemand() {
+    const Occupancy counted = occupancy();
+    const double freeHomes = counted.homes - counted.housed;
+    const double freeJobs = counted.jobs - counted.workers;
+    const double wouldArrive = baseArrivals + std::max(0.0, freeJobs - employmentPool) * jobAttraction;
+
+    auto scaled = [](double people) { return std::clamp(people / demandScale, -1.0, 1.0); };
+    demand.residential = scaled(populationPool + wouldArrive - freeHomes);
+    demand.commercial = scaled(population * shopJobsPerResident - counted.shopJobs);
+    demand.industrial = scaled(employmentPool - freeJobs);
+}
+
+Demand City::getDemand() const {
+    return demand;
+}
+
+void City::distributePeople() {
+    for (int i = 0; i < int(map.tiles.size()); ++i) {
         Tile& tile = map.tiles[shuffledTiles[i]];
 
         if (tile.tileType == TileType::RESIDENTIAL) {
-            /* Redistribute the pool and increase the population total by the tile's population */
+            /* People move in from the pool, and the tile's population changes with births and deaths */
             distributePool(populationPool, tile, birthRate - deathRate, maxResidentsMovingInPerDay);
-
-            popTotal += tile.population;
         }
         else if (tile.tileType == TileType::COMMERCIAL) {
             /* Hire people */
@@ -265,8 +360,6 @@ double City::distributePeople() {
 
         growZone(tile);
     }
-
-    return popTotal;
 }
 
 void City::growZone(Tile& tile) {
@@ -437,6 +530,7 @@ void City::tileChanged() {
             TileType::ROAD, TileType::RESIDENTIAL,
             TileType::COMMERCIAL, TileType::INDUSTRIAL
         });
+    updateDemand();   // so the R/C/I meters respond to building straight away, even when paused
 }
 
 double City::getHomeless() const {

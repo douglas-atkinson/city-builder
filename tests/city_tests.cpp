@@ -26,9 +26,21 @@ protected:
 		for (int i = 0; i < days; ++i) city.update(1.0f);
 	}
 
-	/* A city on an all-grass map, with no births or deaths (so numbers are exact) */
+	/* Settings that switch off births, deaths, and migration, so numbers are exact
+	 * (a test can switch any of them back on by setting it again later in its settings) */
+	static constexpr const char* noBirthsDeathsOrMigration =
+		"birthRate=0\ndeathRate=0\nbaseArrivals=0\njobAttraction=0\nhomelessLeaveRate=0\nunemployedLeaveRate=0\n";
+
+	/* A city on an all-grass map, with no births, deaths, or migration (so numbers are exact) */
 	void writeGrassCity(const std::string& settings) {
-		writeCity(makeMap(atlas, 8, 8), "birthRate=0\ndeathRate=0\n" + settings);
+		writeCity(makeMap(atlas, 8, 8), std::string(noBirthsDeathsOrMigration) + settings);
+	}
+
+	/* Place a zone (or road) of this type on one tile; the city must have the funds */
+	static void place(City& city, int x, int y, TileType type) {
+		city.selectForPlacing(Vec2i{ x, y }, Vec2i{ x, y }, type);
+		ASSERT_TRUE(city.placeOnSelection(type));
+		city.map.clearSelected();
 	}
 };
 
@@ -54,6 +66,7 @@ TEST_F(CityTest, SavesEverySettingInOrder) {
 	EXPECT_EQ(readText("saves/city_cfg.dat"),
 		"width=8\nheight=8\nday=17\npopulationPool=777.125\nemploymentPool=12.5\n"
 		"population=1000.0625\nemployable=480.75\nbirthRate=0\ndeathRate=0\n"
+		"baseArrivals=0\njobAttraction=0\nhomelessLeaveRate=0\nunemployedLeaveRate=0\n"
 		"residentialTax=0.07\ncommercialTax=0.04\nindustrialTax=0.11\n"
 		"funds=123456.789\nearnings=-42.5\n");
 	EXPECT_EQ(std::filesystem::file_size("saves/city_map.dat"), 64u * 24u);
@@ -248,4 +261,103 @@ TEST_F(CityTest, EarningsArePaidIntoFundsAtTheStartOfEachMonth) {
 	advanceDays(city, 1);                 // 1 Feb: the month's earnings are paid
 	EXPECT_EQ(city.day, 30);
 	EXPECT_DOUBLE_EQ(city.funds, 9700 + 7.5);
+}
+
+/* --- Totals when a city loads --- */
+
+TEST_F(CityTest, TotalsAreCountedWhenANewCityLoads) {
+	/* Like the supplied city: only a population pool, no population or employment totals */
+	writeGrassCity("populationPool=500\n");
+	const City city("city", 8, atlas);
+	EXPECT_DOUBLE_EQ(city.population, 500);       // right away, before the first day
+	EXPECT_DOUBLE_EQ(city.employable, 250);       // half can work...
+	EXPECT_DOUBLE_EQ(city.getUnemployed(), 250);  // ...and none of them has a job yet
+}
+
+TEST_F(CityTest, TotalsFromASavedCityAreKept) {
+	writeGrassCity("populationPool=10\npopulation=7\nemployable=3\nemploymentPool=1\n");
+	const City city("city", 8, atlas);
+	EXPECT_DOUBLE_EQ(city.population, 7);
+	EXPECT_DOUBLE_EQ(city.employable, 3);
+	EXPECT_DOUBLE_EQ(city.getUnemployed(), 1);
+}
+
+/* --- Demand --- */
+
+TEST_F(CityTest, ANewCityWantsEveryKindOfZone) {
+	writeGrassCity("populationPool=500\n");
+	const Demand demand = City("city", 8, atlas).getDemand();
+	EXPECT_DOUBLE_EQ(demand.residential, 1);   // 500 homeless, no homes
+	EXPECT_DOUBLE_EQ(demand.commercial, 1);    // 500 residents, no shops
+	EXPECT_DOUBLE_EQ(demand.industrial, 1);    // 250 unemployed, no jobs
+}
+
+TEST_F(CityTest, EmptyHomesMakeResidentialDemandNegative) {
+	writeGrassCity("funds=10000\n");
+	City city("city", 8, atlas);
+	place(city, 1, 1, TileType::RESIDENTIAL);
+	place(city, 3, 3, TileType::RESIDENTIAL);      // 100 empty homes, nobody to live in them
+	const Demand demand = city.getDemand();         // updated straight away, without a day passing
+	EXPECT_DOUBLE_EQ(demand.residential, -1);
+	EXPECT_DOUBLE_EQ(demand.commercial, 0);
+	EXPECT_DOUBLE_EQ(demand.industrial, 0);
+}
+
+TEST_F(CityTest, ShopsAndJobsMeetDemand) {
+	writeGrassCity("funds=10000\npopulationPool=100\n");
+	City city("city", 8, atlas);
+	EXPECT_DOUBLE_EQ(city.getDemand().commercial, 0.5);    // 100 residents want 25 shop jobs (of 50 for a full meter)
+	EXPECT_DOUBLE_EQ(city.getDemand().industrial, 1);      // 50 unemployed, no jobs
+
+	place(city, 3, 3, TileType::COMMERCIAL);                // 50 shop jobs
+	EXPECT_DOUBLE_EQ(city.getDemand().commercial, -0.5);    // 25 more than wanted
+	EXPECT_DOUBLE_EQ(city.getDemand().industrial, 0);      // 50 unemployed, 50 free jobs
+}
+
+/* --- Migration --- */
+
+TEST_F(CityTest, SomeHomelessAndUnemployedLeaveEachDay) {
+	writeGrassCity("populationPool=100\nhomelessLeaveRate=0.01\nunemployedLeaveRate=0.01\n");
+	City city("city", 8, atlas);    // 100 homeless, 50 of them unemployed workers, no jobs
+	advanceDays(city, 1);
+
+	/* 1% of the 100 homeless leave (1), and 1% of the 50 jobless workers leave with their
+	 * households (0.5 workers = 1 resident) */
+	EXPECT_NEAR(city.getHomeless(), 98, 1e-9);
+	EXPECT_NEAR(city.population, 98, 1e-9);
+	/* A shrinking population loses workers too: half the 2 who left could work */
+	EXPECT_NEAR(city.employable, 49, 1e-9);
+	EXPECT_NEAR(city.getUnemployed(), 49, 1e-9);
+}
+
+TEST_F(CityTest, NewcomersArriveWhenThereAreSpareHomes) {
+	writeGrassCity("funds=10000\nbaseArrivals=2\n");
+	City city("city", 8, atlas);    // nobody here yet
+	place(city, 1, 1, TileType::RESIDENTIAL);
+
+	advanceDays(city, 1);
+	EXPECT_DOUBLE_EQ(city.getHomeless(), 2);                   // they arrive homeless...
+	EXPECT_DOUBLE_EQ(city.getUnemployed(), 1);                 // ...and one of them can work
+	advanceDays(city, 1);
+	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 1);   // ...then move in, one a day
+	EXPECT_DOUBLE_EQ(city.getHomeless(), 1 + 2);               // while more arrive
+	EXPECT_DOUBLE_EQ(city.population, 4);
+}
+
+TEST_F(CityTest, SpareJobsAttractMoreNewcomers) {
+	writeGrassCity("funds=10000\nbaseArrivals=2\njobAttraction=0.1\n");
+	City city("city", 8, atlas);
+	place(city, 1, 1, TileType::RESIDENTIAL);   // 50 homes
+	place(city, 3, 3, TileType::COMMERCIAL);    // 50 jobs
+	advanceDays(city, 1);
+	EXPECT_NEAR(city.getHomeless(), 2 + 0.1 * 50, 1e-9);
+}
+
+TEST_F(CityTest, NobodyArrivesWhileTheHomelessStillNeedTheHomes) {
+	writeGrassCity("funds=10000\npopulationPool=60\nbaseArrivals=2\n");
+	City city("city", 8, atlas);
+	place(city, 1, 1, TileType::RESIDENTIAL);   // 50 homes for 60 homeless
+	advanceDays(city, 1);
+	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 1);
+	EXPECT_DOUBLE_EQ(city.getHomeless(), 59);   // one moved in, nobody new came
 }
