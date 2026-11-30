@@ -38,6 +38,14 @@ private:
 	/* Snap gameView's top-left edge to whole screen pixels (avoids dotted seams between tiles) */
 	void alignGameViewToPixels();
 
+	/* One handler per window event, called by handleInput() */
+	void onMouseMoved(const sf::Event::MouseMoved& mouseMoved);                 // pan, extend the selection, highlight the menu
+	void onMouseButtonPressed(const sf::Event::MouseButtonPressed& mousePressed); // start panning / selecting, open or use the menu
+	void onMouseButtonReleased(const sf::Event::MouseButtonReleased& mouseReleased); // stop panning, place tiles
+	void onMouseWheelScrolled(const sf::Event::MouseWheelScrolled& mouseWheel);   // zoom
+	void onResized(const sf::Event::Resized& resized);                           // fit the views, background, and info bar
+	void onKeyPressed(const sf::Event::KeyPressed& key);                         // Esc quits, Ctrl+S saves
+
 public:
 	void draw() const override;
 	void update(const float dt) override;

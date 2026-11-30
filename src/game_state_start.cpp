@@ -36,14 +36,7 @@ void GameStateStart::handleInput() {
 		else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
 			this->view.setSize(sf::Vector2f(resized->size));
 			this->view.setCenter(sf::Vector2f(resized->size) * 0.5f);
-			this->game->background.setPosition(this->game->window.mapPixelToCoords(sf::Vector2i(0, 0)));
-			const sf::Vector2u texSize = this->game->background.getTexture().getSize();
-			if (texSize.x > 0 && texSize.y > 0) {   // texture failed to load: skip, avoids divide by zero
-				this->game->background.setScale({
-					float(resized->size.x) / float(texSize.x),
-					float(resized->size.y) / float(texSize.y)
-				});
-			}
+			this->game->fitBackground(resized->size);
 			/* Keep the menu centred */
 			this->menu.setPosition(sf::Vector2f(resized->size) * 0.5f);
 		}

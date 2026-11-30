@@ -49,6 +49,10 @@ public:
 	/* The running state, or nullptr if there is none (Game still owns it) */
 	GameState* peekState();
 
+	/* Stretch the background over a window of this size. States draw it in a view whose
+	 * top-left is (0, 0) and whose units are window pixels; call this when the window resizes */
+	void fitBackground(sf::Vector2u windowSize);
+
 	void gameLoop();
 
 	Game();

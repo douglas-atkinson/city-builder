@@ -94,6 +94,17 @@ GameState* Game::peekState() {
 	return this->states.back().get();
 }
 
+void Game::fitBackground(sf::Vector2u windowSize) {
+	this->background.setPosition({ 0.0f, 0.0f });
+	const sf::Vector2u texSize = this->background.getTexture().getSize();
+	if (texSize.x > 0 && texSize.y > 0) {   // texture failed to load: skip, avoids divide by zero
+		this->background.setScale({
+			float(windowSize.x) / float(texSize.x),
+			float(windowSize.y) / float(texSize.y)
+		});
+	}
+}
+
 void Game::gameLoop() {
 	sf::Clock clock;
 

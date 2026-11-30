@@ -105,130 +105,133 @@ void GameStateEditor::update(const float dt) {
 
 void GameStateEditor::handleInput() {
 	while (const std::optional event = this->game->window.pollEvent()) {
-		if (const auto* mouseMoved = event->getIf<sf::Event::MouseMoved>()) {
-			if (this->actionState == ActionState::PANNING) {
-				sf::Vector2f pos = sf::Vector2f(mouseMoved->position - this->panningAnchor);
-				gameView.move(-1.0f * pos * this->zoomLevel);
-				panningAnchor = mouseMoved->position;
-			}
-			else if (actionState == ActionState::SELECTING) {
-				selectionEnd = this->city.map.worldToTile(
-					this->game->window.mapPixelToCoords(mouseMoved->position, this->gameView));
-				this->city.selectForPlacing(selectionStart, selectionEnd, this->currentTile);
+		if (const auto* mouseMoved = event->getIf<sf::Event::MouseMoved>())                    this->onMouseMoved(*mouseMoved);
+		else if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>())     this->onMouseButtonPressed(*mousePressed);
+		else if (const auto* mouseReleased = event->getIf<sf::Event::MouseButtonReleased>())   this->onMouseButtonReleased(*mouseReleased);
+		else if (const auto* mouseWheel = event->getIf<sf::Event::MouseWheelScrolled>())       this->onMouseWheelScrolled(*mouseWheel);
+		else if (event->is<sf::Event::Closed>())                                               this->game->window.close();
+		else if (const auto* resized = event->getIf<sf::Event::Resized>())                     this->onResized(*resized);
+		else if (const auto* key = event->getIf<sf::Event::KeyPressed>())                      this->onKeyPressed(*key);
+	}
+}
 
-				/* Show the cost next to the mouse, highlighted (red) once it reaches the funds */
-				const int cost = this->city.selectionCost(this->currentTile);
-				this->selectionCostText.setEntryText(0, "$" + std::to_string(cost));
-				if (this->city.funds <= cost)
-					this->selectionCostText.highlight(0);
-				else
-					this->selectionCostText.highlight(-1);
-				this->selectionCostText.setPosition((sf::Vector2f)mouseMoved->position + sf::Vector2f(16, -16));
-				this->selectionCostText.show();
-			}
-			/* Highlight entries of the right click context menu */
-			this->rightClickMenu.highlight(this->rightClickMenu.getEntry((sf::Vector2f)mouseMoved->position));
-		}
-		else if (const auto* mousePressed = event->getIf<sf::Event::MouseButtonPressed>()) {
-			/* start panning */
-			if (mousePressed->button == sf::Mouse::Button::Middle) {
-				this->rightClickMenu.hide();
-				this->selectionCostText.hide();
+void GameStateEditor::onMouseMoved(const sf::Event::MouseMoved& mouseMoved) {
+	if (this->actionState == ActionState::PANNING) {
+		sf::Vector2f pos = sf::Vector2f(mouseMoved.position - this->panningAnchor);
+		gameView.move(-1.0f * pos * this->zoomLevel);
+		panningAnchor = mouseMoved.position;
+	}
+	else if (actionState == ActionState::SELECTING) {
+		selectionEnd = this->city.map.worldToTile(
+			this->game->window.mapPixelToCoords(mouseMoved.position, this->gameView));
+		this->city.selectForPlacing(selectionStart, selectionEnd, this->currentTile);
 
-				if (this->actionState != ActionState::PANNING) {
-					this->actionState = ActionState::PANNING;
-					this->panningAnchor = mousePressed->position;
-				}
-			}
-			else if (mousePressed->button == sf::Mouse::Button::Left) {
-				/* Select a context menu entry */
-				if (this->rightClickMenu.visible == true) {
-					const int entry = this->rightClickMenu.getEntry((sf::Vector2f)mousePressed->position);
-					if (entry >= 0) this->currentTile = menuTiles[entry];
+		/* Show the cost next to the mouse, highlighted (red) once it reaches the funds */
+		const int cost = this->city.selectionCost(this->currentTile);
+		this->selectionCostText.setEntryText(0, "$" + std::to_string(cost));
+		if (this->city.funds <= cost)
+			this->selectionCostText.highlight(0);
+		else
+			this->selectionCostText.highlight(-1);
+		this->selectionCostText.setPosition((sf::Vector2f)mouseMoved.position + sf::Vector2f(16, -16));
+		this->selectionCostText.show();
+	}
+	/* Highlight entries of the right click context menu */
+	this->rightClickMenu.highlight(this->rightClickMenu.getEntry((sf::Vector2f)mouseMoved.position));
+}
 
-					this->rightClickMenu.hide();
-				}
-				else {
-					// Select map tile
-					if (this->actionState != ActionState::SELECTING) {
-						this->actionState = ActionState::SELECTING;
-						selectionStart = this->city.map.worldToTile(
-							this->game->window.mapPixelToCoords(mousePressed->position, this->gameView));
-					}
-				}
-			}
-			else if (mousePressed->button == sf::Mouse::Button::Right) {
-				/* Stop selecting */
-				if (this->actionState == ActionState::SELECTING) {
-					this->actionState = ActionState::NONE;
-					this->city.map.clearSelected();
-				}
-				else {
-					/* Open the tile select menu */
-					sf::Vector2f pos = (sf::Vector2f)mousePressed->position;
+void GameStateEditor::onMouseButtonPressed(const sf::Event::MouseButtonPressed& mousePressed) {
+	/* start panning */
+	if (mousePressed.button == sf::Mouse::Button::Middle) {
+		this->rightClickMenu.hide();
+		this->selectionCostText.hide();
 
-					if (pos.x > this->game->window.getSize().x - this->rightClickMenu.getSize().x) {
-						pos -= sf::Vector2f(this->rightClickMenu.getSize().x, 0);
-					}
-					if (pos.y > this->game->window.getSize().y - this->rightClickMenu.getSize().y) {
-						pos -= sf::Vector2f(0, this->rightClickMenu.getSize().y);
-					}
-					this->rightClickMenu.setPosition(pos);
-					this->rightClickMenu.show();
-				}
+		if (this->actionState != ActionState::PANNING) {
+			this->actionState = ActionState::PANNING;
+			this->panningAnchor = mousePressed.position;
+		}
+	}
+	else if (mousePressed.button == sf::Mouse::Button::Left) {
+		/* Select a context menu entry */
+		if (this->rightClickMenu.visible == true) {
+			const int entry = this->rightClickMenu.getEntry((sf::Vector2f)mousePressed.position);
+			if (entry >= 0) this->currentTile = menuTiles[entry];
+
+			this->rightClickMenu.hide();
+		}
+		else {
+			// Select map tile
+			if (this->actionState != ActionState::SELECTING) {
+				this->actionState = ActionState::SELECTING;
+				selectionStart = this->city.map.worldToTile(
+					this->game->window.mapPixelToCoords(mousePressed.position, this->gameView));
 			}
 		}
-		else if (const auto* mouseReleased = event->getIf<sf::Event::MouseButtonReleased>()) {
-			/* Stop panning */
-			if (mouseReleased->button == sf::Mouse::Button::Middle) {
-				this->actionState = ActionState::NONE;
-			}
-			else if (mouseReleased->button == sf::Mouse::Button::Left) {
-				if(this->actionState == ActionState::SELECTING) {
-					/* Place the chosen tile on the selection (does nothing if funds are short) */
-					this->city.placeOnSelection(this->currentTile);
-					this->selectionCostText.hide();
-					this->actionState = ActionState::NONE;
-					this->city.map.clearSelected();
-				}
-			}
+	}
+	else if (mousePressed.button == sf::Mouse::Button::Right) {
+		/* Stop selecting */
+		if (this->actionState == ActionState::SELECTING) {
+			this->actionState = ActionState::NONE;
+			this->city.map.clearSelected();
 		}
-		else if (const auto* mouseWheel = event->getIf<sf::Event::MouseWheelScrolled>()) {
-			if (mouseWheel->delta < 0) {
-				gameView.zoom(2.0f);
-				zoomLevel *= 2.0f;
+		else {
+			/* Open the tile select menu */
+			sf::Vector2f pos = (sf::Vector2f)mousePressed.position;
+
+			if (pos.x > this->game->window.getSize().x - this->rightClickMenu.getSize().x) {
+				pos -= sf::Vector2f(this->rightClickMenu.getSize().x, 0);
 			}
-			else {
-				gameView.zoom(0.5f);
-				zoomLevel *= 0.5f;
+			if (pos.y > this->game->window.getSize().y - this->rightClickMenu.getSize().y) {
+				pos -= sf::Vector2f(0, this->rightClickMenu.getSize().y);
 			}
+			this->rightClickMenu.setPosition(pos);
+			this->rightClickMenu.show();
 		}
-		else if (event->is<sf::Event::Closed>()) {
-			this->game->window.close();
+	}
+}
+
+void GameStateEditor::onMouseButtonReleased(const sf::Event::MouseButtonReleased& mouseReleased) {
+	/* Stop panning */
+	if (mouseReleased.button == sf::Mouse::Button::Middle) {
+		this->actionState = ActionState::NONE;
+	}
+	else if (mouseReleased.button == sf::Mouse::Button::Left) {
+		if(this->actionState == ActionState::SELECTING) {
+			/* Place the chosen tile on the selection (does nothing if funds are short) */
+			this->city.placeOnSelection(this->currentTile);
+			this->selectionCostText.hide();
+			this->actionState = ActionState::NONE;
+			this->city.map.clearSelected();
 		}
-		else if (const auto* resized = event->getIf<sf::Event::Resized>()) {
-			gameView.setSize(sf::Vector2f(resized->size));
-			gameView.zoom(this->zoomLevel);   // keep the current zoom; keep the camera centred where it was
-			guiView.setSize(sf::Vector2f(resized->size));
-			guiView.setCenter(sf::Vector2f(resized->size) * 0.5f);
-			this->game->background.setPosition(this->game->window.mapPixelToCoords(sf::Vector2i(0, 0), this->guiView));
-			const sf::Vector2u texSize = this->game->background.getTexture().getSize();
-			if (texSize.x > 0 && texSize.y > 0) {   // texture failed to load: skip, avoids divide by zero
-				this->game->background.setScale({
-					float(resized->size.x) / float(texSize.x),
-					float(resized->size.y) / float(texSize.y)
-				});
-			}
-			/* Keep the info bar along the bottom of the window, full width */
-			this->infoBar.setDimensions(sf::Vector2f(resized->size.x / 5.0f, 16));
-			this->infoBar.setPosition(sf::Vector2f(0, float(resized->size.y) - 16));
-		}
-		else if (const auto* key = event->getIf<sf::Event::KeyPressed>()) {
-			if (key->code == sf::Keyboard::Key::Escape) this->game->window.close();
-			else if (key->code == sf::Keyboard::Key::S && key->control) {
-				/* Ctrl+S: save the city to saves/ (City::save prints the result) */
-				this->city.save(cityName);
-			}
-		}
+	}
+}
+
+void GameStateEditor::onMouseWheelScrolled(const sf::Event::MouseWheelScrolled& mouseWheel) {
+	if (mouseWheel.delta < 0) {
+		gameView.zoom(2.0f);
+		zoomLevel *= 2.0f;
+	}
+	else {
+		gameView.zoom(0.5f);
+		zoomLevel *= 0.5f;
+	}
+}
+
+void GameStateEditor::onResized(const sf::Event::Resized& resized) {
+	gameView.setSize(sf::Vector2f(resized.size));
+	gameView.zoom(this->zoomLevel);   // keep the current zoom; keep the camera centred where it was
+	guiView.setSize(sf::Vector2f(resized.size));
+	guiView.setCenter(sf::Vector2f(resized.size) * 0.5f);
+	this->game->fitBackground(resized.size);
+	/* Keep the info bar along the bottom of the window, full width */
+	this->infoBar.setDimensions(sf::Vector2f(resized.size.x / 5.0f, 16));
+	this->infoBar.setPosition(sf::Vector2f(0, float(resized.size.y) - 16));
+}
+
+void GameStateEditor::onKeyPressed(const sf::Event::KeyPressed& key) {
+	if (key.code == sf::Keyboard::Key::Escape) this->game->window.close();
+	else if (key.code == sf::Keyboard::Key::S && key.control) {
+		/* Ctrl+S: save the city to saves/ (City::save prints the result) */
+		this->city.save(cityName);
 	}
 }
