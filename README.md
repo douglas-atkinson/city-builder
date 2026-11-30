@@ -178,6 +178,11 @@ earnings are added to `funds`. Income comes from three taxes, each 5% by default
 "Connected" means linked by a chain of roads and zones. The regions are recalculated
 whenever tiles change (`City::tileChanged()`).
 
+At the start of each day's manufacturing and trade passes, the zones are grouped by region,
+keeping map order. Each zone then only looks at the zones in its own region, instead of
+scanning the whole map. It sees the same zones in the same order as a full scan would, so the
+results are the same.
+
 The supplied `city_cfg.dat` starts the city with **$10000** and **500 homeless residents**
 (`populationPool=500`). They move into residential zones as soon as you build some. Change
 the number in the config file to start with a bigger or smaller population.
@@ -279,8 +284,10 @@ column per animation frame. Each frame is 16 px wide and 8 px × the sprite heig
 
 ### How the map is drawn
 
-Every frame, `MapRenderer::draw()` advances the animations and rebuilds its vertex arrays (two
-triangles per tile, in world coordinates). It then draws:
+Every frame, the editor's `update()` calls `MapRenderer::update()`, after anything that can
+change the map that frame. It advances the animations and rebuilds the vertex arrays (two
+triangles per tile, in world coordinates). `MapRenderer` is an `sf::Drawable`, so the editor's
+`draw()` draws it with `window.draw(mapRenderer)`, which only submits the batches:
 
 1. **All flat tiles** (sprite height 1): one draw call per tile type, in any order.
 2. **All buildings** (taller sprites): back to front, one draw call per run of neighbouring
@@ -306,8 +313,9 @@ types can show the neighbouring tile's colour instead. You can't see this in pra
 
 ### Animation
 
-Animations are timed per tile type and variant, not per tile. One `AnimationHandler` clock
-is kept for each type and variant in use, and every tile showing it shares that clock.
+Animations are timed per tile type and variant, not per tile. `MapRenderer` creates one
+`AnimationHandler` clock per type and variant when it is constructed, and every tile showing
+that type and variant shares the clock.
 
 All water tiles animate in step, as they always did. A zone that grows one level past its
 last sprite row keeps showing the last row.
@@ -322,20 +330,27 @@ last sprite row keeps showing the last row.
 - `GuiEntry` – one menu entry: a rectangle, its text, and the message it returns when clicked.
 - `Gui` – a list of entries laid out vertically or horizontally. It is drawable and
   transformable.
-  - Set its position and origin, then call `show()` to lay the entries out.
-  - `getEntry(mousePos)` returns the entry under the mouse, or -1.
-  - `highlight(entry)` highlights one entry.
-  - `activate(mousePos)` returns the message of the entry under the mouse, or `"null"`.
+  - Position it with `setPosition()` and `setOrigin()`. The entries are laid out relative to
+    the `Gui`, so a move takes effect immediately.
+  - A new `Gui` is hidden. `show()` and `hide()` make it visible or hidden.
+  - `getEntry(mousePos)` returns the entry under the mouse, or -1 (also when hidden).
+  - `highlight(entry)` highlights one entry (-1 for none).
+  - `activate(mousePos)` returns the message of the entry under the mouse as a
+    `std::optional<std::string>`, empty if the mouse isn't over an entry.
   - `setEntryText(entry, text)` changes an entry's text.
+  - `setDimensions(size)` changes the size of each entry.
 
-Each state keeps its menus in a `std::map<std::string, Gui>`:
+Each state keeps its menus as named members:
 
-| State | Gui | Contents |
-|-------|-----|----------|
-| Start screen | `"menu"` | **Load Game** button (message `"load_game"`) |
-| Editor | `"rightClickMenu"` | Tile menu, built from the editor's `menuTiles[]` list of tile types; a click picks the tile by entry index |
-| Editor | `"selectionCostText"` | Cost shown next to the mouse while selecting (`"text"` style) |
-| Editor | `"infoBar"` | Horizontal bar of 5 entries along the bottom, updated every frame |
+| State | Member | Contents |
+|-------|--------|----------|
+| Start screen | `menu` | **Load Game** button (message `"load_game"`) |
+| Editor | `rightClickMenu` | Tile menu, built from the editor's `menuTiles[]` list of tile types; a click picks the tile by entry index |
+| Editor | `selectionCostText` | Cost shown next to the mouse while selecting (`"text"` style) |
+| Editor | `infoBar` | Horizontal bar of 5 entries along the bottom, updated every frame |
+
+The editor draws its menus in that order (info bar first), so the tile menu and the cost
+text appear on top of the info bar.
 
 ## Project layout
 
@@ -367,11 +382,19 @@ city-builder/
   - the tile atlas (one prototype `Tile` per tile type) and the tile art (one `TileArt` per
     tile type), both keyed by `TileType`
   - the fonts and GUI style sheets
-  - a stack of `GameState` pointers
+  - the stack of game states, owned through `std::unique_ptr`
 
-  `gameLoop()` runs the top state's `handleInput()`, `update(dt)`, and `draw(dt)` every
-  frame (capped at 60 FPS).
-- Each state handles its own window events and owns its own `sf::View`s.
+  `gameLoop()` runs the top state's `handleInput()`, `update(dt)`, and `draw()` every frame
+  (capped at 60 FPS).
+  - Everything that changes happens in `handleInput()` and `update()`.
+  - `draw()` is `const`, so it can only draw.
+  - `popState()` deletes the removed state at the start of the next frame, so a state can
+    safely pop itself.
+  - On exit, `~Game()` deletes the states before the window and textures they use.
+- Each state handles its own window events and owns its own `sf::View`s. The editor's
+  `handleInput()` hands each event to its own handler (`onMouseMoved()`,
+  `onMouseButtonPressed()`, `onResized()`, ...). Both states call `Game::fitBackground()`
+  when the window is resized.
 - Clicking **Load Game** (or pressing `Space`) on the start screen pushes a
   `GameStateEditor` on top of the stack.
 - The editor owns a `City`, which loads `city_cfg.dat` and then its `Map`, from `saves/` if
@@ -381,7 +404,11 @@ city-builder/
   1. the background, in `guiView` (fixed to the window)
   2. the map, in `gameView` (the camera that pans and zooms), drawn by its `MapRenderer`
   3. its GUIs, in `guiView` again
-- `GameStateEditor::update()` calls `City::update(dt)` and refreshes the info bar.
+- `GameStateEditor::update()` does the following, in order:
+  1. calls `City::update(dt)`
+  2. calls `MapRenderer::update()`
+  3. snaps the camera to whole screen pixels (avoids dotted seams between tiles)
+  4. refreshes the info bar
 - When you drag with the left button:
   1. The editor converts the mouse position to map tile coordinates with
      `Map::worldToTile()`.
@@ -423,6 +450,22 @@ screenshots pixel for pixel.
    - Draw calls for the map: 4,096 per frame → a handful.
    - Time in the editor's `draw()`: 18.2 → 3.9 ms (Debug build).
    - Memory per tile: 384 → 40 bytes.
+4. Further improvements:
+   - **Faster daily simulation.** Zones are grouped by region once a day, so each zone only
+     looks at its own region. A seeded 730-day test with 2,022 zones gives identical results
+     and saves, and runs 1.461 → 0.163 ms per simulated day (optimised build).
+   - **Named GUI members** (`infoBar`, `rightClickMenu`, ...) instead of string lookups in a
+     `std::map`.
+   - **`Gui` uses its own transform**, so moving a menu needs no `show()` call.
+     `activate()` returns `std::optional`.
+   - **Game states owned by `std::unique_ptr`**, with no raw `new`/`delete` left.
+   - **Drawing changes nothing.** Animations, vertex arrays, and camera snapping happen in
+     `update()`, and `draw()` is `const`.
+   - **Shared code.** `Game::fitBackground()` replaces the background code copied in both
+     states, and the editor's input handling is split into one function per event.
+   - **Skipped:** refreshing the info bar only when its values change. SFML already skips
+     rebuilding text that hasn't changed, so the saving would have been about 50 µs per
+     frame.
 
 ## Roadmap
 
@@ -431,8 +474,11 @@ screenshots pixel for pixel.
 - More HUD: tax controls, a pause / speed control, and messages
 - Immigration, so the population can keep growing after the starting pool is used up
 - More code improvements:
-  - a faster daily simulation (group tiles by region instead of scanning the whole map)
-  - named GUI members instead of string lookups
-  - `std::unique_ptr` ownership of states
-  - updating animations in `update()` instead of `draw()`
+  - road directions from a lookup table
+  - an iterative region search
+  - one key table for the settings file
+  - named simulation constants and one random number generator
+  - display text out of `Tile`
+  - small binary read/write helpers
+  - style tidy-ups
   - keeping the remaining SFML types out of `Map` and `City`
