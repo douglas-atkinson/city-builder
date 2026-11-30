@@ -134,6 +134,7 @@ void City::load(std::string cityName, const TileAtlas& atlas) {
 
     map.load(dir + cityName + "_map.dat", width, height, atlas);
     tileChanged();
+    shuffleTiles();   // update() visits the tiles in this order, so it must cover every tile
 }
 
 bool City::save(std::string cityName) {

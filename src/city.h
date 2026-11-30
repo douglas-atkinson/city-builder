@@ -121,7 +121,7 @@ public:
 	// Replace every valid selected tile with a copy of tile (people living or working there
 	// go back to the pools). Does not charge anything; placeOnSelection() does
 	void bulldoze(const Tile& tile);
-	void shuffleTiles();
+	void shuffleTiles();   // new random order for update() to visit the tiles in (load() calls it)
 	void tileChanged();
 
 	double getHomeless() const;    // the population pool: residents not living in a zone

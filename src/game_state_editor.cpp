@@ -67,8 +67,6 @@ GameStateEditor::GameStateEditor(Game * game)
 		    std::make_pair("employment", "employment"),
 		    std::make_pair("current tile", "tile") }) {
 
-	city.shuffleTiles();
-
 	infoBar.setPosition(sf::Vector2f(0, float(game->window.getSize().y - 16)));
 	infoBar.show();
 }
