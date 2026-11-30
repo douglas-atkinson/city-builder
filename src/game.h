@@ -1,12 +1,11 @@
 #ifndef GAME_H
 #define GAME_H
 
-#include <stack>
 #include <map>
+#include <memory>
 #include <vector>
 #include <string>
 #include <SFML/Graphics.hpp>
-
 
 #include "texture_manager.h"
 #include "tile.h"
@@ -22,14 +21,15 @@ private:
 	void loadStyleSheets();
 	void loadFonts();
 
+	/* The state stack (back() is the running state). Game owns its states. */
+	std::vector<std::unique_ptr<GameState>> states;
+
 	/* States removed by popState(), deleted at the start of the next frame */
-	std::vector<GameState*> poppedStates;
+	std::vector<std::unique_ptr<GameState>> poppedStates;
 	void deletePoppedStates();
 
 public:
 	const static int tileSize = 8;
-
-	std::stack<GameState*> states;
 
 	sf::RenderWindow window;
 	TextureManager texmgr;     // must be declared before background
@@ -40,9 +40,13 @@ public:
 	std::map<std::string, GuiStyle> stylesheets;
 	std::map<std::string, sf::Font> fonts;
 
-	void pushState(GameState* state);
+	/* Make state the running state, on top of the current one; Game takes ownership */
+	void pushState(std::unique_ptr<GameState> state);
+	/* Remove the running state (it is deleted at the start of the next frame) */
 	void popState();
-	void changeState(GameState* state);
+	/* Replace the running state with state */
+	void changeState(std::unique_ptr<GameState> state);
+	/* The running state, or nullptr if there is none (Game still owns it) */
 	GameState* peekState();
 
 	void gameLoop();

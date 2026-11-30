@@ -1,4 +1,5 @@
 #include <SFML/Graphics.hpp>
+#include <memory>
 
 #include "game_state_start.h"
 #include "game_state_editor.h"
@@ -65,5 +66,5 @@ void GameStateStart::handleInput() {
 }
 
 void GameStateStart::loadgame() {
-	this->game->pushState(new GameStateEditor(this->game));
+	this->game->pushState(std::make_unique<GameStateEditor>(this->game));
 }

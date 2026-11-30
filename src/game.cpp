@@ -1,4 +1,4 @@
-#include <stack>
+#include <memory>
 #include <iostream>
 #include <SFML/Graphics.hpp>
 #include <SFML/System.hpp>
@@ -67,33 +67,31 @@ void Game::loadFonts() {
 		std::cerr << "Failed to load media/font.ttf\n";
 }
 
-void Game::pushState(GameState* state) {
-	this->states.push(state);
+void Game::pushState(std::unique_ptr<GameState> state) {
+	this->states.push_back(std::move(state));
 }
 
 void Game::popState() {
 	// The popped state may be the one that is currently running (e.g. popState()
 	// called from its own handleInput()), so it is not deleted here. It is deleted
 	// at the start of the next frame by deletePoppedStates().
-	this->poppedStates.push_back(this->states.top());
-	this->states.pop();
+	this->poppedStates.push_back(std::move(this->states.back()));
+	this->states.pop_back();
 }
 
 void Game::deletePoppedStates() {
-	for (GameState* state : this->poppedStates) delete state;
-	this->poppedStates.clear();
+	this->poppedStates.clear();   // deletes them, in the order they were popped
 }
 
-void Game::changeState(GameState* state) {
+void Game::changeState(std::unique_ptr<GameState> state) {
 	if (!this->states.empty())
 		popState();
-	pushState(state);
-
+	pushState(std::move(state));
 }
 
 GameState* Game::peekState() {
 	if (this->states.empty()) return nullptr;
-	return this->states.top();
+	return this->states.back().get();
 }
 
 void Game::gameLoop() {
@@ -131,6 +129,9 @@ Game::Game()
 }
 
 Game::~Game() {
+	// Delete the states now (top of the stack first), while the window, textures, and
+	// tiles they use still exist. (The state vectors are declared before those members,
+	// so they would otherwise be destroyed after them.)
 	while (!this->states.empty()) popState();
 	deletePoppedStates();
 }
