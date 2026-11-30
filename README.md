@@ -103,8 +103,9 @@ with `-DCITYBUILDER_BUILD_TESTS=OFF`.
 
 | Test group | Checks |
 |------------|--------|
-| `CityTest` | Loading the settings and map; saving every setting in order; a saved city is loaded instead of the supplied one; an empty map is never saved; bulldozing a zone sends its residents back to the pool; a day lasts 5 s at normal speed, 10 s slow, 1 s fast; nothing happens while paused; changing speed keeps the progress through the day; the calendar (12 months of 30 days); residents move into a zone one a day; earnings are paid into funds at the start of each month; totals counted when a new city loads, and kept from a saved city; demand for a new city, with empty homes, and as shops and jobs are built; the homeless and jobless leave (and a shrinking population loses workers); newcomers arrive when there are spare homes, more with spare jobs, and none while the homeless still need the homes |
+| `CityTest` | Loading the settings and map; saving every setting in order; a saved city is loaded instead of the supplied one; an empty map is never saved; bulldozing a zone sends its residents back to the pool; a day lasts 5 s at normal speed, 10 s slow, 1 s fast; nothing happens while paused; changing speed keeps the progress through the day; the calendar (12 months of 30 days); residents move into a zone one a day; a month's taxes and upkeep are paid on the 1st, with exact amounts; the tax rate is set for all three taxes and kept between 0% and 20%; higher taxes bring fewer newcomers and make more people leave; totals counted when a new city loads, and kept from a saved city; demand for a new city, with empty homes, and as shops and jobs are built; the homeless and jobless leave (and a shrinking population loses workers); newcomers arrive when there are spare homes, more with spare jobs, and none while the homeless still need the homes |
 | `PlacingTest` | Flatten clears forest but not water; roads and zones only go on grass, and never on their own type; nothing changes without enough funds; placed roads get directions and a region |
+| `DebtTest` | A city in debt for 3 months in a row goes bankrupt and time stops; paying off the debt resets the count |
 
 `test_helpers.h` has the shared pieces:
 - `makeAtlas()`: the game's tile types and costs
@@ -181,11 +182,22 @@ from, where it was saved, and any file errors.
 | `1` | Slow speed (also un-pauses) |
 | `2` | Normal speed (also un-pauses) |
 | `3` | Fast speed (also un-pauses) |
+| `+` | Raise the tax rate by 1 point (up to 20%) |
+| `-` | Lower the tax rate by 1 point (down to 0%) |
+| `B` | Show or hide the [budget panel](#the-budget-panel) |
 | `Ctrl+S` | Save the city to `saves/` |
 | `Esc` | Quit (does not save) |
 
-You can place tiles, use the menu, pan, zoom, and save while the game is paused. The number
-keys work on the top row and on the number pad. Holding a key down counts as one press.
+You can place tiles, use the menu, pan, zoom, change taxes, and save while the game is
+paused. The number keys and `+` / `-` work on the main keyboard and on the number pad.
+Holding a key down counts as one press.
+
+**Anywhere**
+
+| Input | Action |
+|-------|--------|
+| Window close button | Quit |
+| Resize window | Background scales to fill the window. The start menu stays centred, and the editor's info bar stays along the bottom. In the editor, the map keeps its position and zoom. |
 
 ### Game speed
 
@@ -198,13 +210,6 @@ keys work on the top row and on the number pad. Holding a key down counts as one
 
 The calendar has 12 months of 30 days. Changing speed in the middle of a day keeps the
 progress through that day.
-
-**Anywhere**
-
-| Input | Action |
-|-------|--------|
-| Window close button | Quit |
-| Resize window | Background scales to fill the window. The start menu stays centred, and the editor's info bar stays along the bottom. In the editor, the map keeps its position and zoom. |
 
 ### Placing tiles
 
@@ -239,7 +244,7 @@ Along the bottom of the editor, from left to right:
 | Entry | Shows |
 |-------|-------|
 | Date and speed | The date on the game calendar and the current speed, e.g. `12 Mar, Year 2  >>` (see [Game speed](#game-speed)) |
-| Funds | Money available for building |
+| Funds | Money available, with last month's result in brackets once a month has ended, e.g. `$12,345 (+$920)` |
 | Population | Total population (homeless in brackets) |
 | Employment | People who can work (unemployed in brackets) |
 | Tile | The tile chosen for placing |
@@ -258,6 +263,30 @@ At the bottom right, just above the info bar, three bars show what the city need
 A full bar means a shortfall (or surplus) of 50 or more people. The meters update as soon as
 you build, even while the game is paused, so you can see the effect of a zone before time
 starts.
+
+### The budget panel
+
+Press `B` to show or hide the budget panel at the top left. It shows:
+
+| Line | Shows |
+|------|-------|
+| Tax rate | The current tax rate (change it with `+` / `-`) |
+| Last month: taxes | Total taxes, and how much came from residential (R), commercial (C), and industrial (I) |
+| Last month: upkeep | Total upkeep, split into roads and city services |
+| Last month: result | Taxes minus upkeep: what was added to (or taken from) funds |
+| This month so far | Taxes collected since the 1st, or a warning while in debt |
+
+Before the first month has ended it explains that taxes are paid, and upkeep taken, on the
+1st of each month.
+
+**Debt and bankruptcy.**
+- If funds are below zero on the 1st of a month, the panel opens by itself and warns
+  `IN DEBT 1 month - bankrupt after 2 more!`.
+- After **3 months in a row** in debt the city goes **bankrupt**. Time stops for good, and a
+  message in the middle of the window says so. You can still look around and quit.
+- Getting back above zero by the next 1st resets the count. You could raise taxes, for
+  example, or bulldoze roads you don't need.
+- You can't build without enough funds, so a city in debt can't spend its way deeper.
 
 ## The city simulation
 
@@ -282,21 +311,22 @@ which are visited in a random order shuffled when the city loads:
    - Industrial zones also extract resources from the ground. Each tile starts with 255.
 2. **Manufacturing** (`manufacture()`). Industrial zones collect resources from other
    industrial zones in the same road-connected region and turn them into goods.
-3. **Trade** (`trade()`). Commercial zones buy goods from connected industry. Their revenue
-   depends on the goods they get and on how many residents live in their region.
+3. **Trade** (`trade()`). Commercial zones buy goods from connected industry, and sell them
+   to the residents in their region. A shop sells everything it has with 100 or more
+   residents in its region, and proportionally less with fewer.
 
-After the passes, births and deaths change the homeless pool, people arrive and leave
-(`migrate()`, see [Demand and migration](#demand-and-migration)), and the population,
-employment, earnings, and demand are updated.
+After the passes:
+- Births and deaths change the homeless pool.
+- People arrive and leave (`migrate()`, see [Demand and migration](#demand-and-migration)).
+- The population and employment are updated.
+- The day's taxes are collected (see [Budget and taxes](#budget-and-taxes)).
+- Demand is updated.
+
+On the 1st of each month, before the day's passes, the month's taxes are paid into funds
+and the upkeep is taken (`payMonth()`).
 
 Zones whose population is at its limit occasionally grow to the next building level, which
-raises the limit (`growZone()`: a 1% chance per day at level 0, less at higher levels). Tax
-income is added up as `earnings` each day, and on the 1st of each month the earnings are
-added to `funds`. Income comes from three taxes, each 5% by default:
-
-- residential tax on housed residents
-- commercial tax on shop revenue
-- industrial tax on goods sold
+raises the limit (`growZone()`: a 1% chance per day at level 0, less at higher levels).
 
 "Connected" means linked by a chain of roads and zones. The regions are recalculated
 whenever tiles change (`City::tileChanged()`).
@@ -312,10 +342,12 @@ tune:
 - `secondsPerDaySlow` / `Normal` / `Fast` (10, 5, 1)
 - `hireChancePercent` (15)
 - `maxResidentsMovingInPerDay` (1) and `maxWorkersHiredPerDay` (4)
-- `goodsPrice` (100) and `incomePerResident` (15)
+- `goodsPrice` (100), `shopRevenueNoise` (20), and `customersPerShop` (100)
 - `zoneGrowthChance`
-- the shop revenue constants
 - `demandScale` (50 people for a full meter) and `shopJobsPerResident` (0.25)
+- `residentIncomePerDay` (2), `roadUpkeepPerMonth` (5), and `serviceCostPerResidentPerMonth` (2)
+- `maxTaxRate` (20%), `neutralTaxRate` (5%), and `taxSensitivity` (10% per point)
+- `monthsInDebtToGoBankrupt` (3)
 
 All random numbers come from one `std::mt19937`, seeded randomly, so every run plays out a
 little differently.
@@ -324,6 +356,50 @@ The supplied `city_cfg.dat` starts the city with **$10000** and **500 homeless r
 (`populationPool=500`). Once the clock is running, they move into residential zones, one per
 zone per day. Change the number in the config file to start with a bigger or smaller
 population.
+
+### Budget and taxes
+
+**Taxes** are collected every day and paid into funds on the 1st of the next month. There are
+three, each a share of something the city produces:
+
+| Tax | Collected on |
+|-----|--------------|
+| Residential | Each housed resident earns $2 a day. The homeless pay nothing. |
+| Commercial | Shop sales: the value of the goods a shop sold, plus up to $19 more, limited by customers |
+| Industrial | Goods sold by industry to shops ($100 each, less the industrial tax) |
+
+**Upkeep** is taken on the 1st of each month:
+
+| Upkeep | Cost per month |
+|--------|----------------|
+| Roads | $5 per road tile |
+| City services | $2 per resident (housed or homeless) |
+
+**The tax rate.**
+- One rate applies to all three taxes. It is 5% to start, and `+` / `-` change it by 1 point,
+  between 0% and 20% (`City::setTaxRate()` / `changeTaxRate()`).
+- At 5%, a housed resident brings in $3 a month against $2 of services. Below about 4% the
+  city loses money on every resident.
+- **The residential tax changes migration.** At 5% migration is as set in the settings. Each
+  point above 5% means 10% fewer newcomers and 10% more people leaving, and each point
+  below 5% the reverse. At 15% nobody new comes, and people leave twice as fast; at 0%,
+  half as many again come, and half as many leave.
+- Shops and industry are already less likely to hire when their taxes are higher.
+
+That's the trade-off: higher taxes bring in more money but slow growth, and lower taxes speed
+growth but can put the city in debt.
+
+**In debt.** If funds are below zero on the 1st, that month counts as a month in debt; after
+3 in a row the city is bankrupt and time stops (`City::isBankrupt()`). See
+[the budget panel](#the-budget-panel).
+
+`City::getLastMonth()` returns last month's `Budget`: taxes by type, upkeep by type, and the
+result. It is empty until a month has ended. `getThisMonth()` gives the taxes collected so
+far, and `getMonthsInDebt()` the months in debt in a row.
+
+In a 3-year test of a starter town at 5% tax, the city made about +$1,000 to +$2,600 a month
+and ended with about $57,000. Before the budget it had ended with $260,000, because shop
+income was miscounted and nothing cost money except building.
 
 ### Demand and migration
 
@@ -388,7 +464,8 @@ A text file of `key=value` lines. Keys that are missing keep their defaults:
 | `width`, `height` | Map size in tiles (must match the map file) | 0 (empty map) |
 | `day` | Current day | 0 |
 | `funds` | Money available | 0 |
-| `earnings` | Earnings so far this month | 0 |
+| `residentialIncome`, `commercialIncome`, `industrialIncome` | Taxes collected so far this month (paid on the 1st) | 0 |
+| `monthsInDebt` | Months in a row that ended in debt (3 = bankrupt) | 0 |
 | `populationPool` | Homeless residents | 0 |
 | `employmentPool` | Unemployed workers | 0 |
 | `population`, `employable` | City totals | counted from the city's people if missing |
@@ -397,7 +474,10 @@ A text file of `key=value` lines. Keys that are missing keep their defaults:
 | `jobAttraction` | Extra newcomers per day for each spare job | 0.1 |
 | `homelessLeaveRate` | Share of the homeless who leave each day | 0.01 |
 | `unemployedLeaveRate` | Share of the jobless unemployed who leave (with their households) each day | 0.01 |
-| `residentialTax`, `commercialTax`, `industrialTax` | Tax rates | 0.05 each |
+| `residentialTax`, `commercialTax`, `industrialTax` | Tax rates (the `+` / `-` keys change all three together) | 0.05 each |
+
+Cities saved before the budget had an `earnings` key instead of the three income keys. They
+still load; the old key is ignored, so at most part of one month's taxes is lost.
 
 The four migration settings let you tune how fast the city grows and shrinks without
 recompiling. For example, set `homelessLeaveRate=0` to make homeless people wait forever.
@@ -562,6 +642,8 @@ Each state keeps its menus as named members:
 | Editor | `rightClickMenu` | Tile menu, built from the editor's `menuTiles[]` list of tile types; a click picks the tile by entry index |
 | Editor | `selectionCostText` | Cost shown next to the mouse while selecting (`"text"` style) |
 | Editor | `infoBar` | Horizontal bar of 5 entries along the bottom, updated every frame |
+| Editor | `budgetPanel` | The [budget panel](#the-budget-panel): 6 lines at the top left, shown with `B` or while in debt; the debt line is highlighted |
+| Editor | `bankruptMessage` | One line in the middle of the window, shown once the city is bankrupt (kept centred on resize) |
 
 The editor draws its menus in that order (info bar first), so the tile menu and the cost
 text appear on top of the info bar.
@@ -770,12 +852,14 @@ can't disturb it.
   1. ~~A slower game clock with pause and speeds~~ (done: see [Game speed](#game-speed))
   2. ~~Demand and migration with R/C/I meters~~ (done: see
      [Demand and migration](#demand-and-migration))
-  3. A real budget: road upkeep, adjustable taxes, a monthly summary, and the risk of going
-     broke. This is needed: with nothing to pay for but building, funds pile up (about
-     $260,000 after three years in a test city).
+  3. ~~A real budget with upkeep, adjustable taxes, and bankruptcy~~ (done: see
+     [Budget and taxes](#budget-and-taxes))
   4. Information and feedback: tile details on hover, highlighting unconnected zones, and
-     short advice messages
+     short advice messages. This should include industry that has used up its resources.
+     Each industrial tile has 255 units, and uses one a day, so industry stops producing
+     after about 8 months and shop income falls with it.
   5. Better growth rules: zones need road access, desirability (forest and water near homes,
-     not industry), and population milestones that unlock new tiles
+     not industry), and population milestones that unlock new tiles. Possibly also a way
+     for industry to keep going once its resources run out.
 - More tests: the manufacturing and trade passes, and zone growth. These need control over
   the random numbers, for example by letting tests seed the city's generator.
