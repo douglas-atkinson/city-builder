@@ -68,7 +68,8 @@ TEST_F(CityTest, SavesEverySettingInOrder) {
 		"population=1000.0625\nemployable=480.75\nbirthRate=0\ndeathRate=0\n"
 		"baseArrivals=0\njobAttraction=0\nhomelessLeaveRate=0\nunemployedLeaveRate=0\n"
 		"residentialTax=0.07\ncommercialTax=0.04\nindustrialTax=0.11\n"
-		"funds=123456.789\nresidentialIncome=42.5\ncommercialIncome=7.25\nindustrialIncome=3\nmonthsInDebt=1\n");
+		"funds=123456.789\nresidentialIncome=42.5\ncommercialIncome=7.25\nindustrialIncome=3\nmonthsInDebt=1\n"
+		"peakPopulation=1000.0625\n");   // the most people so far: the loaded population
 	EXPECT_EQ(std::filesystem::file_size("saves/city_map.dat"), 64u * 24u);
 }
 
@@ -237,6 +238,7 @@ TEST_F(CityTest, ResidentsMoveIntoAZoneOneADay) {
 	City city("city", 8, atlas);
 	city.selectForPlacing(Vec2i{ 1, 1 }, Vec2i{ 1, 1 }, TileType::RESIDENTIAL);
 	ASSERT_TRUE(city.placeOnSelection(TileType::RESIDENTIAL));
+	place(city, 2, 2, TileType::ROAD);   // zones need a road within 2 tiles
 
 	const double expectedHoused[] = { 1, 2, 3, 3 };
 	for (double housed : expectedHoused) {
@@ -282,6 +284,7 @@ TEST_F(CityTest, EmptyHomesMakeResidentialDemandNegative) {
 	City city("city", 8, atlas);
 	place(city, 1, 1, TileType::RESIDENTIAL);
 	place(city, 3, 3, TileType::RESIDENTIAL);      // 100 empty homes, nobody to live in them
+	place(city, 2, 2, TileType::ROAD);                // a road for both
 	const Demand demand = city.getDemand();         // updated straight away, without a day passing
 	EXPECT_DOUBLE_EQ(demand.residential, -1);
 	EXPECT_DOUBLE_EQ(demand.commercial, 0);
@@ -295,6 +298,7 @@ TEST_F(CityTest, ShopsAndJobsMeetDemand) {
 	EXPECT_DOUBLE_EQ(city.getDemand().industrial, 1);      // 50 unemployed, no jobs
 
 	place(city, 3, 3, TileType::COMMERCIAL);                // 50 shop jobs
+	place(city, 4, 3, TileType::ROAD);
 	EXPECT_DOUBLE_EQ(city.getDemand().commercial, -0.5);    // 25 more than wanted
 	EXPECT_DOUBLE_EQ(city.getDemand().industrial, 0);      // 50 unemployed, 50 free jobs
 }
@@ -319,6 +323,7 @@ TEST_F(CityTest, NewcomersArriveWhenThereAreSpareHomes) {
 	writeGrassCity("funds=10000\nbaseArrivals=2\n");
 	City city("city", 8, atlas);    // nobody here yet
 	place(city, 1, 1, TileType::RESIDENTIAL);
+	place(city, 2, 2, TileType::ROAD);
 
 	advanceDays(city, 1);
 	EXPECT_DOUBLE_EQ(city.getHomeless(), 2);                   // they arrive homeless...
@@ -334,6 +339,7 @@ TEST_F(CityTest, SpareJobsAttractMoreNewcomers) {
 	City city("city", 8, atlas);
 	place(city, 1, 1, TileType::RESIDENTIAL);   // 50 homes
 	place(city, 3, 3, TileType::COMMERCIAL);    // 50 jobs
+	place(city, 2, 2, TileType::ROAD);                  // a road for both
 	advanceDays(city, 1);
 	EXPECT_NEAR(city.getHomeless(), 2 + 0.1 * 50, 1e-9);
 }
@@ -342,6 +348,7 @@ TEST_F(CityTest, NobodyArrivesWhileTheHomelessStillNeedTheHomes) {
 	writeGrassCity("funds=10000\npopulationPool=60\nbaseArrivals=2\n");
 	City city("city", 8, atlas);
 	place(city, 1, 1, TileType::RESIDENTIAL);   // 50 homes for 60 homeless
+	place(city, 2, 2, TileType::ROAD);
 	advanceDays(city, 1);
 	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 1);
 	EXPECT_DOUBLE_EQ(city.getHomeless(), 59);   // one moved in, nobody new came
@@ -398,6 +405,7 @@ TEST_F(CityTest, HigherTaxesBringFewerNewcomers) {
 	auto homelessAfterADayAt = [&](double taxRate) {
 		City city("city", 8, atlas);
 		place(city, 1, 1, TileType::RESIDENTIAL);
+		place(city, 2, 2, TileType::ROAD);
 		city.setTaxRate(taxRate);
 		advanceDays(city, 1);
 		return city.getHomeless();   // newcomers arrive homeless
@@ -483,6 +491,7 @@ TEST_F(CityTest, ConnectingIndustryAndHomesSolvesAShopsProblems) {
 
 	place(city, 1, 2, TileType::RESIDENTIAL);   // homes in the same region...
 	place(city, 1, 3, TileType::RESIDENTIAL);
+	place(city, 2, 4, TileType::ROAD);         // a road within 2 tiles of them all
 	tileAt(city.map, 1, 2).population = 50;     // ...with 100 residents (50 is a zone's limit at level 1)
 	tileAt(city.map, 1, 3).population = 50;
 	advanceDays(city, 1);                       // problems are recalculated each day
@@ -494,6 +503,7 @@ TEST_F(CityTest, IndustryWithoutShopsOrResourcesHasProblems) {
 	writeGrassCity("funds=10000\n");
 	City city("city", 8, atlas);
 	place(city, 5, 5, TileType::INDUSTRIAL);
+	place(city, 5, 7, TileType::ROAD);
 	EXPECT_EQ(city.zoneProblems(5, 5), ZoneProblem::NoShops);
 	EXPECT_EQ(city.resourcesLeft(5, 5), 255);
 
@@ -512,4 +522,83 @@ TEST_F(CityTest, GrassHomesAndRoadsHaveNoProblems) {
 	EXPECT_EQ(city.zoneProblems(1, 1), ZoneProblem::None);
 	EXPECT_EQ(city.zoneProblems(2, 1), ZoneProblem::None);
 	EXPECT_EQ(city.zoneProblems(-1, 99), ZoneProblem::None);   // off the map
+}
+
+/* --- Growth rules --- */
+
+TEST_F(CityTest, ZonesNeedARoadWithinTwoTiles) {
+	writeGrassCity("funds=10000\npopulationPool=10\n");
+	City city("city", 8, atlas);
+	place(city, 1, 1, TileType::RESIDENTIAL);
+	place(city, 1, 4, TileType::ROAD);                       // 3 tiles away: too far
+	EXPECT_FALSE(city.roadNearby(1, 1));
+	EXPECT_TRUE(city.zoneProblems(1, 1) & ZoneProblem::NoRoad);
+	advanceDays(city, 3);
+	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 0);  // nobody can move in
+
+	place(city, 1, 3, TileType::ROAD);                       // 2 tiles away: close enough
+	EXPECT_TRUE(city.roadNearby(1, 1));
+	EXPECT_FALSE(city.zoneProblems(1, 1) & ZoneProblem::NoRoad);
+	advanceDays(city, 1);
+	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 1);
+}
+
+TEST_F(CityTest, DesirabilityCountsNatureAndIndustryNearby) {
+	Map map = makeMap(atlas, 8, 8);
+	setTile(map, atlas, 2, 2, TileType::FOREST);       // +1
+	setTile(map, atlas, 4, 4, TileType::FOREST);       // +1
+	setTile(map, atlas, 3, 1, TileType::WATER);        // +1
+	setTile(map, atlas, 5, 3, TileType::PARK);         // +2
+	setTile(map, atlas, 5, 5, TileType::INDUSTRIAL);   // -2
+	setTile(map, atlas, 7, 7, TileType::FOREST);       // too far from (3, 3)
+	writeCity(map, std::string(noBirthsDeathsOrMigration));
+	const City city("city", 8, atlas);
+
+	const Desirability nice = city.desirabilityAt(3, 3);
+	EXPECT_EQ(nice.nature, 5);
+	EXPECT_EQ(nice.industry, 2);
+	EXPECT_EQ(nice.score, 3);
+}
+
+TEST_F(CityTest, DesirabilityIsKeptBetweenMinusFourAndFour) {
+	writeCity(makeMap(atlas, 8, 8, TileType::FOREST), std::string(noBirthsDeathsOrMigration));
+	EXPECT_EQ(City("city", 8, atlas).desirabilityAt(3, 3).score, 4);       // 24 forest tiles around
+	writeCity(makeMap(atlas, 8, 8, TileType::INDUSTRIAL), std::string(noBirthsDeathsOrMigration));
+	EXPECT_EQ(City("city", 8, atlas).desirabilityAt(3, 3).score, -4);
+}
+
+TEST_F(CityTest, NiceHomesFillFasterAndHomesNearIndustrySlower) {
+	Map map = makeMap(atlas, 8, 8);
+	for (auto [x, y] : { std::pair{ 0, 0 }, { 1, 0 }, { 2, 0 }, { 0, 1 } })
+		setTile(map, atlas, x, y, TileType::FOREST);         // 4 forest next to (1, 1): desirability +4
+	setTile(map, atlas, 4, 6, TileType::INDUSTRIAL);
+	setTile(map, atlas, 6, 6, TileType::INDUSTRIAL);         // 2 industrial next to (5, 5): desirability -4
+	writeCity(map, std::string(noBirthsDeathsOrMigration) + "funds=10000\npopulationPool=100\n");
+	City city("city", 8, atlas);
+	place(city, 1, 1, TileType::RESIDENTIAL);
+	place(city, 3, 1, TileType::ROAD);
+	place(city, 5, 5, TileType::RESIDENTIAL);
+	place(city, 5, 7, TileType::ROAD);
+
+	advanceDays(city, 2);
+	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 3);   // 1.5 a day
+	EXPECT_DOUBLE_EQ(tileAt(city.map, 5, 5).population, 1);   // 0.5 a day
+}
+
+TEST_F(CityTest, ParksUnlockAtAThousandPeople) {
+	writeGrassCity("funds=10000\npopulationPool=999\n");
+	{
+		City city("city", 8, atlas);
+		EXPECT_FALSE(city.parksUnlocked());
+		city.selectForPlacing(Vec2i{ 2, 2 }, Vec2i{ 2, 2 }, TileType::PARK);
+		EXPECT_FALSE(city.placeOnSelection(TileType::PARK));      // not yet
+		EXPECT_EQ(tileAt(city.map, 2, 2).tileType, TileType::GRASS);
+	}
+	writeGrassCity("funds=10000\npopulationPool=1000\n");
+	City city("city", 8, atlas);
+	EXPECT_TRUE(city.parksUnlocked());
+	place(city, 2, 2, TileType::PARK);
+	EXPECT_EQ(tileAt(city.map, 2, 2).tileType, TileType::PARK);
+	EXPECT_DOUBLE_EQ(city.funds, 10000 - 200);
+	EXPECT_EQ(city.desirabilityAt(3, 3).nature, 2);               // a park counts double
 }

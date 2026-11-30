@@ -27,7 +27,8 @@ namespace ZoneProblem {
 	constexpr int NoGoods = 1;        // a shop with no industry in its region: nothing to sell
 	constexpr int FewCustomers = 2;   // a shop with fewer than 100 residents in its region
 	constexpr int NoShops = 4;        // industry with no shops in its region: its goods can't be sold
-	constexpr int NoResources = 8;    // industry that has used up the resources in its ground
+	constexpr int NoResources = 8;    // industry that has used up the resources in its ground (works at 1/4 speed)
+	constexpr int NoRoad = 16;        // a zone with no road within 2 tiles: it can't take people or grow
 }
 
 /* How many zones have each problem */
@@ -36,6 +37,15 @@ struct ProblemCounts {
 	int fewCustomers = 0;
 	int noShops = 0;
 	int noResources = 0;
+	int noRoad = 0;
+};
+
+/* How pleasant a place is to live: nature nearby makes homes fill and grow faster, industry
+ * nearby makes them slower (only homes are affected) */
+struct Desirability {
+	int nature = 0;     // +1 per forest or water tile, +2 per park, within 2 tiles
+	int industry = 0;   // 2 per industrial tile within 2 tiles
+	int score = 0;      // nature - industry, kept between -4 and +4
 };
 
 /* What a connected region (see Tile::region) contains */
@@ -115,6 +125,9 @@ private:
 	/* Months in a row that ended with funds below zero (a setting, so it is saved) */
 	int monthsInDebt;
 
+	/* The most people the city has ever had (a setting, so it is saved): unlocks parks */
+	double peakPopulation;
+
 	// On the 1st of each month: pay the month's taxes into funds, take the upkeep, and
 	// count months in debt
 	void payMonth();
@@ -152,9 +165,17 @@ private:
 	std::vector<int> problemFlags;
 	void updateProblems();
 
+	/* For each tile: whether there is a road within 2 tiles, and its desirability score;
+	 * recalculated each day and whenever tiles change (before demand and problems) */
+	std::vector<char> roadAccess;
+	std::vector<int> desirabilityScores;
+	void updateSurroundings();
+	bool hasRoadAccess(std::size_t pos) const;
+	int desirabilityScore(std::size_t pos) const;
+
 	// Move up to maxMoving people from pool into tile (if it has room), apply the rate of
 	// births minus deaths to the tile, and move anyone over its limit back to the pool
-	double distributePool(double& pool, Tile& tile, double rate, int maxMoving);
+	double distributePool(double& pool, Tile& tile, double rate, double maxMoving);
 
 	/* --- The day's passes, in the order update() runs them --- */
 
@@ -162,7 +183,7 @@ private:
 	//    shops and industry hire from the employment pool, industry extracts resources,
 	//    and full zones may grow
 	void distributePeople();
-	void growZone(Tile& tile);
+	void growZone(Tile& tile, std::size_t pos);
 
 	// Group industry (and industry + homes) by region for passes 2 and 3
 	void groupZonesByRegion();
@@ -287,6 +308,18 @@ public:
 
 	// Resources left in the ground under the tile at (x, y)
 	int resourcesLeft(int x, int y) const;
+
+	/* --- Growth --- */
+
+	// Whether there is a road within 2 tiles of (x, y): zones need one to take people and grow
+	bool roadNearby(int x, int y) const;
+
+	// How pleasant (x, y) is for homes (see Desirability)
+	Desirability desirabilityAt(int x, int y) const;
+
+	// Parks can be built once the city has had 1,000 people
+	bool parksUnlocked() const;
+	static double parkUnlockPopulation();
 };
 
 

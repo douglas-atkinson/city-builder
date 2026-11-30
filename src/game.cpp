@@ -20,6 +20,7 @@ TextureManager Game::loadTextures() {
 	textures.loadTexture("commercial", "media/commercial.png");
 	textures.loadTexture("industrial", "media/industrial.png");
 	textures.loadTexture("road", "media/road.png");
+	textures.loadTexture("park", "media/park.png");
 	textures.loadTexture("background", "media/background.png");
 	return textures;
 }
@@ -51,6 +52,8 @@ void Game::loadTiles() {
 		{ &texmgr.getRef("industrial"), 2, std::vector<Animation>(4, staticAnim) });
 	add(Tile(TileType::ROAD, 100, 0, 1),
 		{ &texmgr.getRef("road"), 1, std::vector<Animation>(11, staticAnim) });
+	add(Tile(TileType::PARK, 200, 0, 1),
+		{ &texmgr.getRef("park"), 1, { staticAnim } });
 }
 
 void Game::loadStyleSheets() {

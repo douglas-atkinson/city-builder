@@ -23,6 +23,7 @@ inline TileAtlas makeAtlas() {
 	add(Tile(TileType::COMMERCIAL, 300, 50, 4));
 	add(Tile(TileType::INDUSTRIAL, 300, 50, 4));
 	add(Tile(TileType::ROAD, 100, 0, 1));
+	add(Tile(TileType::PARK, 200, 0, 1));
 	return atlas;
 }
 

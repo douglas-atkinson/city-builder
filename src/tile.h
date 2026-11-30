@@ -7,7 +7,8 @@
  * (texture, animations) is in TileArt (map_renderer.h), MapRenderer draws the map, and
  * the editor names tile types for its menu and info bar. */
 
-enum class TileType { VOID, GRASS, FOREST, WATER, RESIDENTIAL, COMMERCIAL, INDUSTRIAL, ROAD };
+/* (The values are stored in map files, so new types go at the end) */
+enum class TileType { VOID, GRASS, FOREST, WATER, RESIDENTIAL, COMMERCIAL, INDUSTRIAL, ROAD, PARK };
 
 class Tile;
 

@@ -16,8 +16,11 @@ static const std::string cityName = "city";
 /* The tiles offered by the right-click menu, in menu order (entry i places menuTiles[i]) */
 static const TileType menuTiles[] = {
 	TileType::GRASS, TileType::FOREST, TileType::RESIDENTIAL,
-	TileType::COMMERCIAL, TileType::INDUSTRIAL, TileType::ROAD
+	TileType::COMMERCIAL, TileType::INDUSTRIAL, TileType::ROAD, TileType::PARK
 };
+
+/* Where the park is in the tile menu (it shows when parks unlock) */
+static constexpr int parkMenuEntry = 6;
 
 /* The name shown for a tile type in the tile menu and the info bar */
 /* The date as shown in the info bar, e.g. "12 Mar, Year 2" */
@@ -80,6 +83,7 @@ static std::string tileName(TileType type) {
 	case TileType::COMMERCIAL:		return "Commercial Zone";
 	case TileType::INDUSTRIAL:		return "Industrial Zone";
 	case TileType::ROAD:			return "Road";
+	case TileType::PARK:			return "Park";
 	}
 }
 
@@ -126,8 +130,9 @@ GameStateEditor::GameStateEditor(Game * game)
 	  bankruptMessage(sf::Vector2f(600, 24), 4, false, game->stylesheets.at("button"),
 		  { std::make_pair("BANKRUPT - in debt 3 months in a row. Esc to quit", "") }),
 	  budgetPanelOpen(false),
-	  tileInfo(sf::Vector2f(300, 16), 2, false, game->stylesheets.at("button"),
-		  { std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", "") }),
+	  tileInfo(sf::Vector2f(330, 16), 2, false, game->stylesheets.at("button"),
+		  { std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", ""),
+		    std::make_pair("", ""), std::make_pair("", ""), std::make_pair("", "") }),
 	  adviceLine(sf::Vector2f(560, 18), 3, false, game->stylesheets.at("button"), { std::make_pair("", "") }),
 	  showProblems(true),
 	  mousePixel(0, 0),
@@ -170,6 +175,7 @@ static std::string tileInfoName(TileType type) {
 	case TileType::COMMERCIAL:  return "Commercial zone";
 	case TileType::INDUSTRIAL:  return "Industrial zone";
 	case TileType::ROAD:        return "Road";
+	case TileType::PARK:        return "Park";
 	default:                    return "Empty";
 	}
 }
@@ -191,6 +197,12 @@ void GameStateEditor::updateTileInfo() {
 	if (isZone) {
 		const double room = double(tile.maxPopPerLevel) * (tile.tileVariant + 1);
 		lines.push_back(tileInfoName(tile.tileType) + ", level " + std::to_string(tile.tileVariant + 1));
+		if (tile.tileType == TileType::RESIDENTIAL) {
+			const Desirability nice = city.desirabilityAt(at.x, at.y);
+			auto signedText = [](int value) { return (value > 0 ? "+" : "") + std::to_string(value); };
+			lines.push_back("Desirability " + signedText(nice.score) +
+				" (nature " + signedText(nice.nature) + ", industry " + signedText(-nice.industry) + ")");
+		}
 		lines.push_back(std::string(tile.tileType == TileType::RESIDENTIAL ? "Residents " : "Workers ") +
 			countText(tile.population) + " / " + countText(room));
 		if (tile.tileType == TileType::COMMERCIAL)
@@ -203,10 +215,12 @@ void GameStateEditor::updateTileInfo() {
 		if (problems & ZoneProblem::NoGoods)      lines.push_back("! No goods: connect it to industry");
 		if (problems & ZoneProblem::FewCustomers) lines.push_back("! Few customers: connect it to homes");
 		if (problems & ZoneProblem::NoShops)      lines.push_back("! Goods unsold: connect it to shops");
-		if (problems & ZoneProblem::NoResources)  lines.push_back("! Resources used up: build industry elsewhere");
+		if (problems & ZoneProblem::NoResources)  lines.push_back("! Resources used up: works at 1/4 speed");
+		if (problems & ZoneProblem::NoRoad)       lines.push_back("! No road: build one within 2 tiles");
 	}
 	else {
 		lines.push_back(tileInfoName(tile.tileType));
+		if (tile.tileType == TileType::PARK) lines.push_back("Makes homes within 2 tiles nicer");
 	}
 
 	const int count = std::min(int(lines.size()), int(tileInfo.entries.size()));
@@ -226,7 +240,9 @@ void GameStateEditor::updateTileInfo() {
 void GameStateEditor::updateMilestones(float dt) {
 	if (milestoneSecondsLeft > 0.0f) milestoneSecondsLeft -= dt;
 	if (nextMilestone < std::size(populationMilestones) && city.population >= populationMilestones[nextMilestone]) {
-		milestoneText = "Population " + countText(populationMilestones[nextMilestone]) + "! Your city is growing.";
+		milestoneText = populationMilestones[nextMilestone] == City::parkUnlockPopulation()
+			? "Population " + countText(populationMilestones[nextMilestone]) + "! Parks unlocked: build them near homes"
+			: "Population " + countText(populationMilestones[nextMilestone]) + "! Your city is growing.";
 		milestoneSecondsLeft = milestoneSeconds;
 		++nextMilestone;
 	}
@@ -238,6 +254,12 @@ std::string GameStateEditor::currentAdvice() {
 	if (city.day == 0 && city.getSpeed() == GameSpeed::PAUSED)
 		return "Paused: build your town, then press Space to start the clock";
 	if (milestoneSecondsLeft > 0.0f) return milestoneText;
+
+	/* Zones that can't work at all come first */
+	const ProblemCounts noRoad = city.getProblemCounts();
+	if (noRoad.noRoad > 0)
+		return std::to_string(noRoad.noRoad) + " zone tile" + (noRoad.noRoad == 1 ? "" : "s") +
+			" without a road: build roads within 2 tiles";
 
 	/* What the city is short of most */
 	const Demand demand = city.getDemand();
@@ -365,6 +387,10 @@ void GameStateEditor::update(const float dt) {
 	const Demand demand = city.getDemand();
 	demandMeters.setValues(demand.residential, demand.commercial, demand.industrial);
 
+	rightClickMenu.setEntryText(parkMenuEntry, city.parksUnlocked()
+		? "Park $" + std::to_string(game->tileAtlas.at(TileType::PARK).cost)
+		: "Park (at " + countText(City::parkUnlockPopulation()) + " people)");
+
 	updateMilestones(dt);
 	const std::string advice = currentAdvice();
 	adviceLine.setEntryText(0, advice);
@@ -428,7 +454,12 @@ void GameStateEditor::onMouseButtonPressed(const sf::Event::MouseButtonPressed& 
 		/* Select a context menu entry */
 		if (rightClickMenu.visible) {
 			const int entry = rightClickMenu.getEntry(sf::Vector2f(mousePressed.position));
-			if (entry >= 0) currentTile = menuTiles[entry];
+			if (entry >= 0 && menuTiles[entry] == TileType::PARK && !city.parksUnlocked()) {
+				/* Not yet: say when */
+				milestoneText = "Parks unlock when the city reaches " + countText(City::parkUnlockPopulation()) + " people";
+				milestoneSecondsLeft = 4.0f;
+			}
+			else if (entry >= 0) currentTile = menuTiles[entry];
 
 			rightClickMenu.hide();
 		}

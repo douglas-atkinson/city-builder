@@ -71,6 +71,30 @@ static constexpr double taxSensitivity = 10.0;
 /* A city in debt at the end of this many months in a row goes bankrupt */
 static constexpr int monthsInDebtToGoBankrupt = 3;
 
+/* --- Growth rules --- */
+
+/* A zone needs a road within this many tiles (in the square around it) to take people and grow */
+static constexpr int roadAccessRadius = 2;
+
+/* Desirability looks at the tiles within this many tiles of a home */
+static constexpr int desirabilityRadius = 2;
+static constexpr int naturePerForestOrWater = 1;
+static constexpr int naturePerPark = 2;
+static constexpr int industryPenalty = 2;      // per industrial tile
+static constexpr int maxDesirability = 4;      // the score is kept between -4 and +4
+
+/* Each point of desirability changes how fast people move into a home (1 a day at 0) and how
+ * likely a full home is to grow a level: +4 means 1.5 a day and twice as likely, -4 means
+ * 0.5 a day and never */
+static constexpr double moveInChangePerPoint = 0.125;
+static constexpr double growthChangePerPoint = 0.25;
+
+/* Parks can be built once the city has had this many people */
+static constexpr double parksUnlockAt = 1000.0;
+
+/* Industry that has used up its resources still makes something on 1 day in this many */
+static constexpr int depletedIndustryOneDayIn = 4;
+
 /* A full zone grows one building level with a chance of
  * zoneGrowthChance / (current level + 1) in zoneGrowthRollRange per day (1% at level 0) */
 static constexpr int zoneGrowthRollRange = 10000;
@@ -93,7 +117,7 @@ City::City()
     birthRate(0.00055), deathRate(0.00023),
     baseArrivals(2.0), jobAttraction(0.1), homelessLeaveRate(0.01), unemployedLeaveRate(0.01),
     monthResidentialIncome(0), monthCommercialIncome(0), monthIndustrialIncome(0),
-    hasLastMonth(false), monthsInDebt(0),
+    hasLastMonth(false), monthsInDebt(0), peakPopulation(0),
     tileAtlas(nullptr),
     population(0), employable(0),
     residentialTax(0.05), commercialTax(0.05), industrialTax(0.05),
@@ -127,6 +151,7 @@ const std::vector<City::Setting>& City::settings() {
         { "commercialIncome",    &City::monthCommercialIncome },
         { "industrialIncome",    &City::monthIndustrialIncome },
         { "monthsInDebt",        &City::monthsInDebt },
+        { "peakPopulation",      &City::peakPopulation },
     };
     return table;
 }
@@ -187,6 +212,7 @@ void City::load(std::string cityName, const TileAtlas& atlas) {
     if (!loadedKeys.count("population"))     population = counted.housed + populationPool;
     if (!loadedKeys.count("employable"))     employable = population * propCanWork;
     if (!loadedKeys.count("employmentPool")) employmentPool = std::max(0.0, employable - counted.workers);
+    peakPopulation = std::max(peakPopulation, population);
 
     tileChanged();    // roads, regions, and demand
 }
@@ -271,20 +297,24 @@ void City::update(float dt) {
 
     /* Update the city population */
     population = popTotal;
+    peakPopulation = std::max(peakPopulation, population);
 
     /* Collect today's taxes (paid into funds on the 1st) */
     monthResidentialIncome += (population - populationPool) * residentIncomePerDay * residentialTax;
     monthCommercialIncome += revenue.commercial * commercialTax;
     monthIndustrialIncome += revenue.industrial * industrialTax;
 
+    updateSurroundings();
     updateDemand();
     updateProblems();
 }
 
 City::Occupancy City::occupancy() const {
     Occupancy counted;
-    for (const Tile& tile : map.tiles) {
-        const double room = double(tile.maxPopPerLevel) * (tile.tileVariant + 1);
+    for (std::size_t pos = 0; pos < map.tiles.size(); ++pos) {
+        const Tile& tile = map.tiles[pos];
+        /* Zones without a road nearby can't take anyone: their room doesn't count */
+        const double room = hasRoadAccess(pos) ? double(tile.maxPopPerLevel) * (tile.tileVariant + 1) : 0.0;
         if (tile.tileType == TileType::RESIDENTIAL) {
             counted.housed += tile.population;
             counted.homes += room;
@@ -377,6 +407,9 @@ void City::updateProblems() {
             if (region.shops == 0) flags |= ZoneProblem::NoShops;
             if (pos < map.resources.size() && map.resources[pos] <= 0) flags |= ZoneProblem::NoResources;
         }
+        const bool isZone = tile.tileType == TileType::RESIDENTIAL || tile.tileType == TileType::COMMERCIAL ||
+            tile.tileType == TileType::INDUSTRIAL;
+        if (isZone && !hasRoadAccess(pos)) flags |= ZoneProblem::NoRoad;
     }
 }
 
@@ -397,6 +430,7 @@ ProblemCounts City::getProblemCounts() const {
         if (flags & ZoneProblem::FewCustomers) ++counts.fewCustomers;
         if (flags & ZoneProblem::NoShops) ++counts.noShops;
         if (flags & ZoneProblem::NoResources) ++counts.noResources;
+        if (flags & ZoneProblem::NoRoad) ++counts.noRoad;
     }
     return counts;
 }
@@ -404,6 +438,64 @@ ProblemCounts City::getProblemCounts() const {
 RegionInfo City::regionInfo(int region) const {
     if (region <= 0 || region >= int(regions.size())) return RegionInfo{};
     return regions[region];
+}
+
+void City::updateSurroundings() {
+    roadAccess.assign(map.tiles.size(), 0);
+    desirabilityScores.assign(map.tiles.size(), 0);
+    for (int y = 0; y < map.height; ++y) {
+        for (int x = 0; x < map.width; ++x) {
+            const std::size_t pos = std::size_t(y) * map.width + x;
+            roadAccess[pos] = roadNearby(x, y) ? 1 : 0;
+            if (map.tiles[pos].tileType == TileType::RESIDENTIAL) desirabilityScores[pos] = desirabilityAt(x, y).score;
+        }
+    }
+}
+
+bool City::hasRoadAccess(std::size_t pos) const {
+    return pos < roadAccess.size() && roadAccess[pos] != 0;
+}
+
+int City::desirabilityScore(std::size_t pos) const {
+    return pos < desirabilityScores.size() ? desirabilityScores[pos] : 0;
+}
+
+bool City::roadNearby(int x, int y) const {
+    for (int dy = -roadAccessRadius; dy <= roadAccessRadius; ++dy) {
+        for (int dx = -roadAccessRadius; dx <= roadAccessRadius; ++dx) {
+            const int nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+            if (map.tiles[std::size_t(ny) * map.width + nx].tileType == TileType::ROAD) return true;
+        }
+    }
+    return false;
+}
+
+Desirability City::desirabilityAt(int x, int y) const {
+    Desirability result;
+    for (int dy = -desirabilityRadius; dy <= desirabilityRadius; ++dy) {
+        for (int dx = -desirabilityRadius; dx <= desirabilityRadius; ++dx) {
+            const int nx = x + dx, ny = y + dy;
+            if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+            switch (map.tiles[std::size_t(ny) * map.width + nx].tileType) {
+            case TileType::FOREST:
+            case TileType::WATER:      result.nature += naturePerForestOrWater; break;
+            case TileType::PARK:       result.nature += naturePerPark; break;
+            case TileType::INDUSTRIAL: result.industry += industryPenalty; break;
+            default: break;
+            }
+        }
+    }
+    result.score = std::clamp(result.nature - result.industry, -maxDesirability, maxDesirability);
+    return result;
+}
+
+bool City::parksUnlocked() const {
+    return peakPopulation >= parksUnlockAt;
+}
+
+double City::parkUnlockPopulation() {
+    return parksUnlockAt;
 }
 
 int City::resourcesLeft(int x, int y) const {
@@ -480,42 +572,58 @@ bool City::isBankrupt() const {
 
 void City::distributePeople() {
     for (int i = 0; i < int(map.tiles.size()); ++i) {
-        Tile& tile = map.tiles[shuffledTiles[i]];
+        const std::size_t pos = std::size_t(shuffledTiles[i]);   // this tile's index (tiles are visited in shuffled order)
+        Tile& tile = map.tiles[pos];
+        const bool road = hasRoadAccess(pos);   // zones without a road nearby can't take people
 
         if (tile.tileType == TileType::RESIDENTIAL) {
-            /* People move in from the pool, and the tile's population changes with births and deaths */
-            distributePool(populationPool, tile, birthRate - deathRate, maxResidentsMovingInPerDay);
+            /* People move in from the pool (faster in nicer places), and the tile's population
+             * changes with births and deaths */
+            const double moveIn = road
+                ? maxResidentsMovingInPerDay * (1.0 + moveInChangePerPoint * desirabilityScore(pos))
+                : 0.0;
+            distributePool(populationPool, tile, birthRate - deathRate, moveIn);
         }
-        else if (tile.tileType == TileType::COMMERCIAL) {
+        else if (tile.tileType == TileType::COMMERCIAL && road) {
             /* Hire people */
             if (randomBelow(100) < hireChancePercent * (1.0 - commercialTax))
                 distributePool(employmentPool, tile, 0.00, maxWorkersHiredPerDay);
         }
-        else if (tile.tileType == TileType::INDUSTRIAL) {
-            /* Extract resources from the ground (more likely the bigger the city) */
-            const int pos = shuffledTiles[i];   // this tile's index (the loop visits tiles in shuffled order)
-            if (map.resources[pos] > 0 && randomBelow(100) < population) {
+        else if (tile.tileType == TileType::INDUSTRIAL && road) {
+            /* Extract resources from the ground (more likely the bigger the city); once they
+             * are used up, still make something now and then (as if importing) */
+            if (map.resources[pos] > 0) {
+                if (randomBelow(100) < population) {
+                    ++tile.production;
+                    --map.resources[pos];
+                }
+            }
+            else if (randomBelow(depletedIndustryOneDayIn) == 0) {
                 ++tile.production;
-                --map.resources[pos];
             }
             /* Hire people */
             if (randomBelow(100) < hireChancePercent * (1.0 - industrialTax))
                 distributePool(employmentPool, tile, 0.0, maxWorkersHiredPerDay);
         }
 
-        growZone(tile);
+        growZone(tile, pos);
     }
 }
 
-void City::growZone(Tile& tile) {
-    /* A zone at its population limit has a small chance of growing a building level */
+void City::growZone(Tile& tile, std::size_t pos) {
+    /* A zone at its population limit, with a road nearby, has a small chance of growing a
+     * building level (for homes, more likely in nicer places) */
     if ((tile.tileType == TileType::RESIDENTIAL ||
         tile.tileType == TileType::COMMERCIAL ||
         tile.tileType == TileType::INDUSTRIAL) &&
         tile.population == tile.maxPopPerLevel * (tile.tileVariant + 1) &&
-        tile.tileVariant < tile.maxLevels) {
+        tile.tileVariant < tile.maxLevels &&
+        hasRoadAccess(pos)) {
 
-        if (randomBelow(zoneGrowthRollRange) < zoneGrowthChance / (tile.tileVariant + 1)) ++tile.tileVariant;
+        double chance = zoneGrowthChance / (tile.tileVariant + 1);
+        if (tile.tileType == TileType::RESIDENTIAL)
+            chance *= std::max(0.0, 1.0 + growthChangePerPoint * desirabilityScore(pos));
+        if (randomBelow(zoneGrowthRollRange) < chance) ++tile.tileVariant;
     }
 }
 
@@ -615,7 +723,7 @@ static std::vector<TileType> placementBlacklist(TileType type) {
         type,                   TileType::FOREST,
         TileType::WATER,        TileType::ROAD,
         TileType::RESIDENTIAL,  TileType::COMMERCIAL,
-        TileType::INDUSTRIAL
+        TileType::INDUSTRIAL,   TileType::PARK
     };
 }
 
@@ -629,6 +737,7 @@ int City::selectionCost(TileType type) const {
 }
 
 bool City::placeOnSelection(TileType type) {
+    if (type == TileType::PARK && !parksUnlocked()) return false;
     const int cost = selectionCost(type);
     if (funds < cost) return false;
 
@@ -676,6 +785,7 @@ void City::tileChanged() {
             TileType::ROAD, TileType::RESIDENTIAL,
             TileType::COMMERCIAL, TileType::INDUSTRIAL
         });
+    updateSurroundings();
     updateDemand();   // so the R/C/I meters respond to building straight away, even when paused
     updateProblems();
 }
@@ -703,17 +813,12 @@ double City::getUnemployed() const {
     return employmentPool;
 }
 
-double City::distributePool(double& pool, Tile& tile, double rate, int maxMoving) {
-    const int moveRate = maxMoving;
+double City::distributePool(double& pool, Tile& tile, double rate, double maxMoving) {
+    const double maxPop = double(tile.maxPopPerLevel) * (tile.tileVariant + 1);
 
-    int maxPop = tile.maxPopPerLevel * (tile.tileVariant + 1);
-
-    /* If there is room in the zone, move up to maxMoving people from the pool into the zone
-     * (whole people: the counts are truncated to int) */
+    /* If there is room in the zone, move up to maxMoving people from the pool into the zone */
     if (pool > 0) {
-        int moving = int(maxPop - tile.population);
-        if (moving > moveRate) moving = moveRate;
-        if (pool - moving < 0) moving = int(pool);
+        const double moving = std::max(0.0, std::min({ maxPop - tile.population, maxMoving, pool }));
         pool -= moving;
         tile.population += moving;
     }
