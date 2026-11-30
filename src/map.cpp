@@ -5,12 +5,32 @@
 #include <fstream>
 #include <iostream>
 #include <algorithm>
+#include <type_traits>
 
 #include "map.h"
 #include "tile.h"
 
 /* Resources in the ground under each tile when a map is loaded (industry extracts them) */
 static constexpr int initialResources = 255;
+
+/* --- The map file: raw binary, no header, one 24-byte record per tile, row by row ---
+ *   tile type (int), variant (int), region (int), population (double), stored goods (float)
+ * in native byte order (little-endian on x86/x64). */
+static_assert(sizeof(int) == 4 && sizeof(float) == 4 && sizeof(double) == 8,
+	"the map file format assumes 4-byte int and float and 8-byte double");
+
+/* Read / write one value in the map file's format (its raw bytes) */
+template <typename T>
+static void readValue(std::istream& in, T& value) {
+	static_assert(std::is_trivially_copyable_v<T>);
+	in.read(reinterpret_cast<char*>(&value), sizeof(T));
+}
+
+template <typename T>
+static void writeValue(std::ostream& out, const T& value) {
+	static_assert(std::is_trivially_copyable_v<T>);
+	out.write(reinterpret_cast<const char*>(&value), sizeof(T));
+}
 
 static bool isWhitelisted(const std::vector<TileType>& whitelist, TileType type) {
 	return std::find(whitelist.begin(), whitelist.end(), type) != whitelist.end();
@@ -99,8 +119,9 @@ void Map::load(const std::string& filename, int width, int height, const TileAtl
 		this->resources.push_back(initialResources);
 		this->selected.push_back(0);
 
-		TileType tileType = TileType::VOID;   // stays VOID (grass) if the read fails
-		inputFile.read((char*)&tileType, sizeof(int));
+		int type = int(TileType::VOID);   // stays VOID (grass) if the read fails
+		readValue(inputFile, type);
+		const TileType tileType = TileType(type);
 
 		/* Copy the prototype tile for this type. VOID, and any value with no prototype
 		 * (e.g. a corrupt file), load as grass. */
@@ -108,10 +129,10 @@ void Map::load(const std::string& filename, int width, int height, const TileAtl
 		this->tiles.push_back(prototype != tileAtlas.end() ? prototype->second : tileAtlas.at(TileType::GRASS));
 
 		Tile& tile = this->tiles.back();
-		inputFile.read((char*)&tile.tileVariant, sizeof(int));
-		inputFile.read((char*)&tile.region, sizeof(int));
-		inputFile.read((char*)&tile.population, sizeof(double));
-		inputFile.read((char*)&tile.storedGoods, sizeof(float));
+		readValue(inputFile, tile.tileVariant);
+		readValue(inputFile, tile.region);
+		readValue(inputFile, tile.population);
+		readValue(inputFile, tile.storedGoods);
 	}
 
 	if (!inputFile) {
@@ -131,11 +152,11 @@ bool Map::save(const std::string & filename) {
 	}
 
 	for (const auto& tile : this->tiles) {
-		outputFile.write((const char*)&tile.tileType, sizeof(int));
-		outputFile.write((const char*)&tile.tileVariant, sizeof(int));
-		outputFile.write((const char*)&tile.region, sizeof(int));
-		outputFile.write((const char*)&tile.population, sizeof(double));
-		outputFile.write((const char*)&tile.storedGoods, sizeof(float));
+		writeValue(outputFile, int(tile.tileType));
+		writeValue(outputFile, tile.tileVariant);
+		writeValue(outputFile, tile.region);
+		writeValue(outputFile, tile.population);
+		writeValue(outputFile, tile.storedGoods);
 	}
 
 	outputFile.close();
