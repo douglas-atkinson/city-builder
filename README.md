@@ -107,6 +107,12 @@ with `-DCITYBUILDER_BUILD_TESTS=OFF`.
 | `PlacingTest` | Flatten clears forest but not water; roads and zones only go on grass, and never on their own type; nothing changes without enough funds; placed roads get directions and a region |
 | `DebtTest` | A city in debt for 3 months in a row goes bankrupt and time stops; paying off the debt resets the count |
 
+`CityTest` also checks zone problems:
+- A shop on its own has no goods and few customers.
+- Connecting industry, and homes with 100 residents, solves both.
+- Industry with no shops, or with its resources used up, has problems.
+- Grass, homes, roads, and tiles off the map have none.
+
 `test_helpers.h` has the shared pieces:
 - `makeAtlas()`: the game's tile types and costs
 - `makeMap()` and `setTile()`: build a map in code, without a file
@@ -185,6 +191,8 @@ from, where it was saved, and any file errors.
 | `+` | Raise the tax rate by 1 point (up to 20%) |
 | `-` | Lower the tax rate by 1 point (down to 0%) |
 | `B` | Show or hide the [budget panel](#the-budget-panel) |
+| `P` | Show or hide the red [problem highlighting](#problem-zones) (on to start) |
+| Point at a tile | Show the [tile info](#tile-info) next to the mouse |
 | `Ctrl+S` | Save the city to `saves/` |
 | `Esc` | Quit (does not save) |
 
@@ -287,6 +295,53 @@ Before the first month has ended it explains that taxes are paid, and upkeep tak
 - Getting back above zero by the next 1st resets the count. You could raise taxes, for
   example, or bulldoze roads you don't need.
 - You can't build without enough funds, so a city in debt can't spend its way deeper.
+
+### Tile info
+
+Point at a tile to see a small box about it next to the mouse:
+
+| Tile | Shows |
+|------|-------|
+| Residential zone | Level, and residents / room (e.g. `Residents 37 / 100`) |
+| Commercial zone | Level, workers / room, and customers in reach (residents in its connected region) |
+| Industrial zone | Level, workers / room, goods in stock, and resources left (out of 255) |
+| Grass, forest, water, road | Just the name |
+
+Zones also list any [problems](#problem-zones), e.g. `! No goods: connect it to industry`.
+The box stays inside the window, and is hidden while you drag a selection, pan, or have the
+tile menu open.
+
+### Problem zones
+
+Zones that can't do their job get a see-through **red diamond** over their ground, and their
+tile info says why:
+
+| Zone | Problem | Fix |
+|------|---------|-----|
+| Shop | No goods: there is no industry in its connected region | Connect it to industry (roads, or zones touching) |
+| Shop | Few customers: fewer than 100 residents in its region | Connect homes to it |
+| Industry | Goods unsold: there are no shops in its region | Connect it to shops |
+| Industry | Resources used up: its 255 units are gone | Build new industry elsewhere |
+
+"Connected" means in the same region: linked by a chain of roads and zones. Press `P` to hide
+or show the red highlighting. Problems are worked out again each day and whenever you build.
+
+### Advice and milestones
+
+A single line just above the info bar gives the most useful hint for right now, in this order:
+
+1. In debt: raise taxes or bulldoze roads you don't need
+2. On the first day while paused: build your town, then press `Space` to start the clock
+3. A population milestone (see below)
+4. People are homeless (build homes), need jobs (build industry), or want shops
+5. Problem zones, with how many tiles have each problem, e.g.
+   `3 shop tiles without goods: connect to industry`
+
+When there's nothing to say, the line is hidden.
+
+**Milestones.** When the population first reaches 1,000, 2,000, 5,000, 10,000, 20,000, or
+50,000, the advice line announces it for 8 seconds. When you load a city, milestones it has
+already passed aren't announced again.
 
 ## The city simulation
 
@@ -400,6 +455,18 @@ far, and `getMonthsInDebt()` the months in debt in a row.
 In a 3-year test of a starter town at 5% tax, the city made about +$1,000 to +$2,600 a month
 and ended with about $57,000. Before the budget it had ended with $260,000, because shop
 income was miscounted and nothing cost money except building.
+
+### Problems and regions
+
+After each day, and whenever tiles change, `City::updateProblems()` works out:
+- **What each connected region contains** (`RegionInfo`): residents, shop tiles, and
+  industrial tiles. `regionInfo(region)` reads it.
+- **Each zone tile's problems,** as `ZoneProblem` flags: `NoGoods`, `FewCustomers`,
+  `NoShops`, and `NoResources` (see [Problem zones](#problem-zones)).
+  - `zoneProblems(x, y)` gives one tile's flags.
+  - `getProblemFlags()` gives every tile's, which `MapRenderer` uses for the red diamonds.
+  - `getProblemCounts()` gives how many tiles have each problem, for the advice line.
+- `resourcesLeft(x, y)` gives the resources left under a tile.
 
 ### Demand and migration
 
@@ -590,6 +657,12 @@ triangles per tile, in world coordinates). `MapRenderer` is an `sf::Drawable`, s
 That is a handful of draw calls for the whole map instead of one per tile (4,096). Selected
 tiles get a grey vertex colour.
 
+If the editor passes the city's problem flags to `MapRenderer::update()` (it does while
+problem highlighting is on), tiles with a problem also get a see-through red diamond over
+their footprint. The diamonds are drawn last, in one extra draw call, with no texture. A colour
+tint wouldn't work for this, because multiplying red into the blue shop sprites just makes them
+darker blue.
+
 This order gives the same picture as drawing every tile back to front, because of two
 properties of the tile art:
 
@@ -644,6 +717,11 @@ Each state keeps its menus as named members:
 | Editor | `infoBar` | Horizontal bar of 5 entries along the bottom, updated every frame |
 | Editor | `budgetPanel` | The [budget panel](#the-budget-panel): 6 lines at the top left, shown with `B` or while in debt; the debt line is highlighted |
 | Editor | `bankruptMessage` | One line in the middle of the window, shown once the city is bankrupt (kept centred on resize) |
+| Editor | `adviceLine` | One line centred just above the info bar: the [advice](#advice-and-milestones), hidden when empty |
+| Editor | `tileInfo` | The [tile info](#tile-info) tooltip: up to 5 lines next to the mouse, drawn last so it is on top |
+
+`Gui::setVisibleEntries(count)` draws only the first `count` entries, so the tooltip can use
+1 line for grass and 5 for a shop with two problems.
 
 The editor draws its menus in that order (info bar first), so the tile menu and the cost
 text appear on top of the info bar.
@@ -730,9 +808,11 @@ The code is in three layers:
   3. its GUIs, in `guiView` again
 - `GameStateEditor::update()` does the following, in order:
   1. calls `City::update(dt)`
-  2. calls `MapRenderer::update()`
+  2. calls `MapRenderer::update()`, with the problem flags while highlighting is on
   3. snaps the camera to whole screen pixels (avoids dotted seams between tiles)
-  4. refreshes the info bar
+  4. refreshes the info bar, the R/C/I meters, and the budget panel
+  5. announces milestones and picks the advice line
+  6. fills in the tooltip for the tile under the mouse
 - When you drag with the left button:
   1. The editor converts the mouse position to map tile coordinates with `tileAt()`, which
      goes through the camera (`gameView`) and then `Map::worldToTile()`.
@@ -854,10 +934,9 @@ can't disturb it.
      [Demand and migration](#demand-and-migration))
   3. ~~A real budget with upkeep, adjustable taxes, and bankruptcy~~ (done: see
      [Budget and taxes](#budget-and-taxes))
-  4. Information and feedback: tile details on hover, highlighting unconnected zones, and
-     short advice messages. This should include industry that has used up its resources.
-     Each industrial tile has 255 units, and uses one a day, so industry stops producing
-     after about 8 months and shop income falls with it.
+  4. ~~Information and feedback: tile info, problem highlighting, advice, and milestones~~
+     (done: see [Tile info](#tile-info), [Problem zones](#problem-zones), and
+     [Advice and milestones](#advice-and-milestones))
   5. Better growth rules: zones need road access, desirability (forest and water near homes,
      not industry), and population milestones that unlock new tiles. Possibly also a way
      for industry to keep going once its resources run out.
