@@ -134,6 +134,7 @@ Game::Game()
 	  background(texmgr.getRef("background")) // ...so the sprite can use one (texmgr is declared before background)
 {
 	window.setFramerateLimit(60);
+	window.setKeyRepeatEnabled(false);   // holding a key gives one press (e.g. Space toggles pause once)
 	loadTiles();
 	loadFonts();          // fonts first: the style sheets point at them
 	loadStyleSheets();

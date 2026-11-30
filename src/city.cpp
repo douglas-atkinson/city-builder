@@ -19,12 +19,22 @@
 /* Days in a month: earnings are paid into funds at the start of each month */
 static constexpr int daysPerMonth = 30;
 
+/* Months in a year (the calendar has 12 months of daysPerMonth days) */
+static constexpr int monthsPerYear = 12;
+
+/* Real seconds per game day at each speed */
+static constexpr double secondsPerDaySlow = 10.0;
+static constexpr double secondsPerDayNormal = 5.0;
+static constexpr double secondsPerDayFast = 1.0;
+
 /* Per day, a commercial or industrial zone hires with this % chance, reduced by its tax
  * (e.g. 15% x (1 - 5% tax) = 14.25%) */
 static constexpr int hireChancePercent = 15;
 
-/* Most people that move from a pool (homeless / unemployed) into one zone per day */
-static constexpr int maxPeopleMovingPerDay = 4;
+/* Most people that move into one zone per day: homeless residents into a residential zone,
+ * and (when a zone hires) unemployed workers into a commercial or industrial zone */
+static constexpr int maxResidentsMovingInPerDay = 1;
+static constexpr int maxWorkersHiredPerDay = 4;
 
 /* Value of one unit of goods, when industry sells it and when a shop sells it on */
 static constexpr double goodsPrice = 100.0;
@@ -55,7 +65,7 @@ static bool cityFilesExist(const std::string& dir, const std::string& cityName) 
 }
 
 City::City()
-    : currentTime(0.0), timePerDay(1.0), gen(std::random_device{}()),
+    : speed(GameSpeed::NORMAL), dayProgress(0.0), gen(std::random_device{}()),
     populationPool(0), employmentPool(0), propCanWork(0.50),
     birthRate(0.00055), deathRate(0.00023), tileAtlas(nullptr),
     population(0), employable(0),
@@ -180,11 +190,18 @@ bool City::save(std::string cityName) {
 }
 
 void City::update(float dt) {
-    /* Update the game time: a new day starts every timePerDay seconds */
-    currentTime += dt;
-    if (currentTime < timePerDay) return;
+    /* Update the game time: a new day starts every secondsPerDay real seconds */
+    double secondsPerDay = secondsPerDayNormal;
+    switch (speed) {
+    case GameSpeed::PAUSED: return;
+    case GameSpeed::SLOW:   secondsPerDay = secondsPerDaySlow; break;
+    case GameSpeed::NORMAL: secondsPerDay = secondsPerDayNormal; break;
+    case GameSpeed::FAST:   secondsPerDay = secondsPerDayFast; break;
+    }
+    dayProgress += dt / secondsPerDay;
+    if (dayProgress < 1.0) return;
     ++day;
-    currentTime = 0.0;
+    dayProgress = 0.0;
     if (day % daysPerMonth == 0) {
         funds += earnings;
         earnings = 0;
@@ -225,14 +242,14 @@ double City::distributePeople() {
 
         if (tile.tileType == TileType::RESIDENTIAL) {
             /* Redistribute the pool and increase the population total by the tile's population */
-            distributePool(populationPool, tile, birthRate - deathRate);
+            distributePool(populationPool, tile, birthRate - deathRate, maxResidentsMovingInPerDay);
 
             popTotal += tile.population;
         }
         else if (tile.tileType == TileType::COMMERCIAL) {
             /* Hire people */
             if (randomBelow(100) < hireChancePercent * (1.0 - commercialTax))
-                distributePool(employmentPool, tile, 0.00);
+                distributePool(employmentPool, tile, 0.00, maxWorkersHiredPerDay);
         }
         else if (tile.tileType == TileType::INDUSTRIAL) {
             /* Extract resources from the ground (more likely the bigger the city) */
@@ -243,7 +260,7 @@ double City::distributePeople() {
             }
             /* Hire people */
             if (randomBelow(100) < hireChancePercent * (1.0 - industrialTax))
-                distributePool(employmentPool, tile, 0.0);
+                distributePool(employmentPool, tile, 0.0, maxWorkersHiredPerDay);
         }
 
         growZone(tile);
@@ -426,16 +443,31 @@ double City::getHomeless() const {
     return populationPool;
 }
 
+void City::setSpeed(GameSpeed newSpeed) {
+    speed = newSpeed;
+}
+
+GameSpeed City::getSpeed() const {
+    return speed;
+}
+
+GameDate City::date() const {
+    return GameDate{
+        day % daysPerMonth + 1,
+        (day / daysPerMonth) % monthsPerYear + 1,
+        day / (daysPerMonth * monthsPerYear) + 1 };
+}
+
 double City::getUnemployed() const {
     return employmentPool;
 }
 
-double City::distributePool(double& pool, Tile& tile, double rate) {
-    const int moveRate = maxPeopleMovingPerDay;
+double City::distributePool(double& pool, Tile& tile, double rate, int maxMoving) {
+    const int moveRate = maxMoving;
 
     int maxPop = tile.maxPopPerLevel * (tile.tileVariant + 1);
 
-    /* If there is room in the zone, move up to 4 people from the pool into the zone
+    /* If there is room in the zone, move up to maxMoving people from the pool into the zone
      * (whole people: the counts are truncated to int) */
     if (pool > 0) {
         int moving = int(maxPop - tile.population);

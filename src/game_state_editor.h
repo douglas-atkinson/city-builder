@@ -32,6 +32,9 @@ private:
 	/* The type of tile chosen for placing */
 	TileType currentTile;
 
+	/* The speed Space returns to when it un-pauses */
+	GameSpeed speedBeforePause;
+
 	/* GUI, drawn in guiView (window pixels) */
 	Gui rightClickMenu;       // tile menu: opened with a right click, picks currentTile
 	Gui selectionCostText;    // cost of the selection, shown next to the mouse while dragging
@@ -49,7 +52,7 @@ private:
 	void onMouseButtonReleased(const sf::Event::MouseButtonReleased& mouseReleased); // stop panning, place tiles
 	void onMouseWheelScrolled(const sf::Event::MouseWheelScrolled& mouseWheel);   // zoom
 	void onResized(const sf::Event::Resized& resized);                           // fit the views, background, and info bar
-	void onKeyPressed(const sf::Event::KeyPressed& key);                         // Esc quits, Ctrl+S saves
+	void onKeyPressed(const sf::Event::KeyPressed& key);                         // Esc quits, Ctrl+S saves, Space / 1-3 set the speed
 
 public:
 	void draw() const override;

@@ -20,6 +20,12 @@ protected:
 			"width=" + std::to_string(map.width) + "\nheight=" + std::to_string(map.height) + "\n" + settings);
 	}
 
+	/* Run the simulation for this many game days (at fast speed: a day per second) */
+	static void advanceDays(City& city, int days) {
+		city.setSpeed(GameSpeed::FAST);
+		for (int i = 0; i < days; ++i) city.update(1.0f);
+	}
+
 	/* A city on an all-grass map, with no births or deaths (so numbers are exact) */
 	void writeGrassCity(const std::string& settings) {
 		writeCity(makeMap(atlas, 8, 8), "birthRate=0\ndeathRate=0\n" + settings);
@@ -141,27 +147,90 @@ TEST_F(CityTest, BulldozingAZoneSendsItsResidentsBackToThePool) {
 
 /* --- The simulation --- */
 
-TEST_F(CityTest, ADayPassesEverySecond) {
+/* --- Game time --- */
+
+TEST_F(CityTest, ADayLastsFiveSecondsAtNormalSpeed) {
 	writeGrassCity("");
 	City city("city", 8, atlas);
-	city.update(0.5f);
+	EXPECT_EQ(city.getSpeed(), GameSpeed::NORMAL);
+	city.update(2.5f);
 	EXPECT_EQ(city.day, 0);
-	city.update(0.5f);
+	city.update(2.5f);
 	EXPECT_EQ(city.day, 1);
 }
 
-TEST_F(CityTest, ResidentsMoveIntoAZoneUpToFourADay) {
+TEST_F(CityTest, SlowIsTenSecondsADayAndFastIsOne) {
+	writeGrassCity("");
+	City city("city", 8, atlas);
+	city.setSpeed(GameSpeed::SLOW);
+	city.update(5.0f);
+	EXPECT_EQ(city.day, 0);
+	city.update(5.0f);
+	EXPECT_EQ(city.day, 1);
+
+	city.setSpeed(GameSpeed::FAST);
+	city.update(1.0f);
+	EXPECT_EQ(city.day, 2);
+}
+
+TEST_F(CityTest, NothingHappensWhilePaused) {
 	writeGrassCity("funds=10000\npopulationPool=10\n");
 	City city("city", 8, atlas);
 	city.selectForPlacing(Vec2i{ 1, 1 }, Vec2i{ 1, 1 }, TileType::RESIDENTIAL);
 	ASSERT_TRUE(city.placeOnSelection(TileType::RESIDENTIAL));
 
-	const double expectedHoused[] = { 4, 8, 10, 10 };
+	city.setSpeed(GameSpeed::PAUSED);
+	for (int i = 0; i < 100; ++i) city.update(1.0f);
+	EXPECT_EQ(city.day, 0);
+	EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, 0);   // nobody moved in
+	EXPECT_DOUBLE_EQ(city.getHomeless(), 10);
+}
+
+TEST_F(CityTest, ChangingSpeedKeepsTheProgressThroughTheDay) {
+	writeGrassCity("");
+	City city("city", 8, atlas);
+	city.update(2.5f);                     // half a day at normal speed
+	city.setSpeed(GameSpeed::PAUSED);
+	city.update(10.0f);                    // paused: no progress
+	city.setSpeed(GameSpeed::FAST);
+	city.update(0.25f);                    // three quarters of the day
+	EXPECT_EQ(city.day, 0);
+	city.update(0.25f);                    // the rest of the day
+	EXPECT_EQ(city.day, 1);
+}
+
+TEST_F(CityTest, TheCalendarHasTwelveMonthsOfThirtyDays) {
+	writeGrassCity("");
+	City city("city", 8, atlas);
+	auto expectDate = [&](int day, int dayOfMonth, int month, int year) {
+		city.day = day;
+		const GameDate date = city.date();
+		EXPECT_EQ(date.day, dayOfMonth) << "day " << day;
+		EXPECT_EQ(date.month, month) << "day " << day;
+		EXPECT_EQ(date.year, year) << "day " << day;
+	};
+	expectDate(0, 1, 1, 1);        // the first day: 1 Jan, Year 1
+	expectDate(29, 30, 1, 1);      // 30 Jan
+	expectDate(30, 1, 2, 1);       // 1 Feb
+	expectDate(359, 30, 12, 1);    // 30 Dec, Year 1
+	expectDate(360, 1, 1, 2);      // 1 Jan, Year 2
+	expectDate(400, 11, 2, 2);     // 11 Feb, Year 2
+}
+
+/* --- People --- */
+
+TEST_F(CityTest, ResidentsMoveIntoAZoneOneADay) {
+	writeGrassCity("funds=10000\npopulationPool=3\n");
+	City city("city", 8, atlas);
+	city.selectForPlacing(Vec2i{ 1, 1 }, Vec2i{ 1, 1 }, TileType::RESIDENTIAL);
+	ASSERT_TRUE(city.placeOnSelection(TileType::RESIDENTIAL));
+
+	const double expectedHoused[] = { 1, 2, 3, 3 };
 	for (double housed : expectedHoused) {
-		city.update(1.0f);
+		advanceDays(city, 1);
 		EXPECT_DOUBLE_EQ(tileAt(city.map, 1, 1).population, housed) << "day " << city.day;
-		EXPECT_DOUBLE_EQ(city.getHomeless(), 10 - housed) << "day " << city.day;
-		EXPECT_DOUBLE_EQ(city.population, 10) << "day " << city.day;   // housed + homeless
+		EXPECT_DOUBLE_EQ(city.getHomeless(), 3 - housed) << "day " << city.day;
+		EXPECT_DOUBLE_EQ(city.population, 3) << "day " << city.day;   // housed + homeless
 	}
 }
 
@@ -171,12 +240,12 @@ TEST_F(CityTest, EarningsArePaidIntoFundsAtTheStartOfEachMonth) {
 	city.selectForPlacing(Vec2i{ 1, 1 }, Vec2i{ 1, 1 }, TileType::RESIDENTIAL);
 	ASSERT_TRUE(city.placeOnSelection(TileType::RESIDENTIAL));   // funds 9700
 
-	for (int day = 1; day <= 29; ++day) city.update(1.0f);
+	advanceDays(city, 29);                // 30 Jan: all 10 have moved in by now
 	EXPECT_DOUBLE_EQ(city.funds, 9700);   // nothing paid yet
 
 	/* 10 housed residents x 15 income x 5% residential tax = 7.5 a day */
 	EXPECT_DOUBLE_EQ(city.earnings, 7.5);
-	city.update(1.0f);                    // day 30: the month's earnings are paid
+	advanceDays(city, 1);                 // 1 Feb: the month's earnings are paid
 	EXPECT_EQ(city.day, 30);
 	EXPECT_DOUBLE_EQ(city.funds, 9700 + 7.5);
 }

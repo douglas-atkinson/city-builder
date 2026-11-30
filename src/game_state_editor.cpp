@@ -17,6 +17,25 @@ static const TileType menuTiles[] = {
 };
 
 /* The name shown for a tile type in the tile menu and the info bar */
+/* The date as shown in the info bar, e.g. "12 Mar, Year 2" */
+static std::string dateText(const GameDate& date) {
+	static const char* const monthNames[] = {
+		"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+	};
+	return std::to_string(date.day) + " " + monthNames[date.month - 1] + ", Year " + std::to_string(date.year);
+}
+
+/* The game speed as shown in the info bar: || paused, then > slow, >> normal, >>> fast */
+static std::string speedText(GameSpeed speed) {
+	switch (speed) {
+	case GameSpeed::PAUSED: return "||";
+	case GameSpeed::SLOW:   return ">";
+	case GameSpeed::NORMAL: return ">>";
+	case GameSpeed::FAST:   return ">>>";
+	}
+	return "";
+}
+
 static std::string tileName(TileType type) {
 	switch (type) {
 	default:
@@ -55,6 +74,7 @@ GameStateEditor::GameStateEditor(Game * game)
 	  selectionStart(),
 	  selectionEnd(),
 	  currentTile(TileType::GRASS),
+	  speedBeforePause(GameSpeed::NORMAL),
 	  rightClickMenu(sf::Vector2f(196, 16), 2, false, game->stylesheets.at("button"),
 		  tileMenuEntries(game->tileAtlas)),
 	  selectionCostText(sf::Vector2f(196, 16), 0, false, game->stylesheets.at("text"),
@@ -69,6 +89,9 @@ GameStateEditor::GameStateEditor(Game * game)
 
 	infoBar.setPosition(sf::Vector2f(0, float(game->window.getSize().y - 16)));
 	infoBar.show();
+
+	/* Start paused, so the player can look around and plan before time starts */
+	city.setSpeed(GameSpeed::PAUSED);
 }
 
 Vec2i GameStateEditor::tileAt(sf::Vector2i pixel) const {
@@ -116,7 +139,7 @@ void GameStateEditor::update(const float dt) {
 	alignGameViewToPixels();
 
 	/* Update the info bar at the bottom of the screen */
-	infoBar.setEntryText(0, "Day: " + std::to_string(city.day));
+	infoBar.setEntryText(0, dateText(city.date()) + "  " + speedText(city.getSpeed()));
 	infoBar.setEntryText(1, "$" + std::to_string(long(city.funds)));
 	infoBar.setEntryText(2, std::to_string(long(city.population)) + " (" + std::to_string(long(city.getHomeless())) + ")");
 	infoBar.setEntryText(3, std::to_string(long(city.employable)) + " (" + std::to_string(long(city.getUnemployed())) + ")");
@@ -252,4 +275,18 @@ void GameStateEditor::onKeyPressed(const sf::Event::KeyPressed& key) {
 		/* Ctrl+S: save the city to saves/ (City::save prints the result) */
 		city.save(cityName);
 	}
+	else if (key.code == sf::Keyboard::Key::Space) {
+		/* Pause, or carry on at the speed from before the pause */
+		if (city.getSpeed() == GameSpeed::PAUSED) {
+			city.setSpeed(speedBeforePause);
+		}
+		else {
+			speedBeforePause = city.getSpeed();
+			city.setSpeed(GameSpeed::PAUSED);
+		}
+	}
+	/* 1 / 2 / 3: slow / normal / fast (this also un-pauses) */
+	else if (key.code == sf::Keyboard::Key::Num1 || key.code == sf::Keyboard::Key::Numpad1) city.setSpeed(GameSpeed::SLOW);
+	else if (key.code == sf::Keyboard::Key::Num2 || key.code == sf::Keyboard::Key::Numpad2) city.setSpeed(GameSpeed::NORMAL);
+	else if (key.code == sf::Keyboard::Key::Num3 || key.code == sf::Keyboard::Key::Numpad3) city.setSpeed(GameSpeed::FAST);
 }

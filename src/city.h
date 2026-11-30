@@ -9,10 +9,22 @@
 
 #include "map.h"
 
+/* How fast game time passes (seconds per game day: slow 10, normal 5, fast 1) */
+enum class GameSpeed { PAUSED, SLOW, NORMAL, FAST };
+
+/* A date on the game calendar: 12 months of 30 days */
+struct GameDate {
+	int day;     // 1 - 30
+	int month;   // 1 - 12
+	int year;    // from 1
+};
+
 class City {
 private:
-	float currentTime;
-	float timePerDay;
+	GameSpeed speed;
+
+	/* How far through the current day we are (0 = just started, 1 = the next day starts) */
+	double dayProgress;
 
 	std::vector<int> shuffledTiles;
 
@@ -38,7 +50,9 @@ private:
 	/* Prototype tiles, set by load(); placed tiles are copies of these */
 	const TileAtlas* tileAtlas;
 
-	double distributePool(double& pool, Tile& tile, double rate);
+	// Move up to maxMoving people from pool into tile (if it has room), apply the rate of
+	// births minus deaths to the tile, and move anyone over its limit back to the pool
+	double distributePool(double& pool, Tile& tile, double rate, int maxMoving);
 
 	/* --- The day's passes, in the order update() runs them --- */
 
@@ -89,6 +103,7 @@ public:
 	double earnings;
 	double funds;
 
+	/* Days since the city started (day 0 = 1 Jan, Year 1) */
 	int day;
 
 	City();
@@ -101,7 +116,15 @@ public:
 	// Write saves/<cityName>_cfg.dat and _map.dat (creating saves/); returns false (and prints why) on failure
 	bool save(std::string cityName);
 
+	/* Advance game time by dt real seconds; at the start of each new day, run the day's
+	 * simulation. Does nothing while paused. */
 	void update(float dt);
+
+	void setSpeed(GameSpeed newSpeed);   // takes effect immediately; the current day's progress is kept
+	GameSpeed getSpeed() const;
+
+	/* Today's date on the game calendar */
+	GameDate date() const;
 
 	/* --- Placing tiles --- */
 
